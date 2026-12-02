@@ -196,9 +196,10 @@ def post_batch(b: s.BatchUpload):
 # ---------------------------------------------------------------- platform
 @app.get("/api/health", include_in_schema=False)
 def health():
-    last = max([L.last_packet or 0 for L in engine.lifts.values()] + [0]) if engine else 0
-    return {"ok": True, "ts": time.time(), "history_until": db.get_meta("history_until"),
-            "last_packet": last or None}
+    hu = db.get_meta("history_until") or 0
+    # only packets received after the loaded history count as live data (FF-L09's last-known packet doesn't)
+    last = max([L.last_packet for L in engine.lifts.values() if L.last_packet and L.last_packet > hu] + [0]) if engine else 0
+    return {"ok": True, "ts": time.time(), "history_until": hu or None, "last_packet": last or None}
 
 
 @app.get("/api/v1/workshop", tags=["Platform"])
