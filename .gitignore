@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.venv.lock
+
+# Node / build output (built on the server with npm run build)
+frontend/node_modules/
+frontend/dist/
+
+# Runtime data (recreated on start)
+data/
+data-*/
+
+# Demo video tooling and output (kept offline, not part of the deployment)
+demo/
+
+# Local overrides
+.env.local
+*.log
+.claude/
+frontend/dist-*/
+frontend/.env.deploytest

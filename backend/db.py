@@ -1,0 +1,166 @@
+import json
+import os
+import sqlite3
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+_data_dir = Path(os.environ.get("DATA_DIR") or (ROOT / "data"))
+DB_PATH = (_data_dir if _data_dir.is_absolute() else ROOT / _data_dir) / "saap_lifts.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lift_id TEXT NOT NULL,
+    start_ts REAL NOT NULL,
+    end_ts REAL NOT NULL,
+    raise_s REAL,
+    rise_speed_mms REAL,
+    full_rise_s REAL,
+    max_height_mm REAL,
+    motor_run_s REAL,
+    energy_kwh REAL,
+    peak_current_a REAL,
+    raise_pressure_bar REAL,
+    est_load_kg REAL,
+    lock_engaged INTEGER,
+    column_gap_mm REAL
+);
+CREATE INDEX IF NOT EXISTS ix_sessions_lift_ts ON sessions(lift_id, start_ts);
+CREATE INDEX IF NOT EXISTS ix_sessions_ts ON sessions(start_ts);
+
+CREATE TABLE IF NOT EXISTS tickets (
+    id TEXT PRIMARY KEY,
+    asset_id TEXT NOT NULL,
+    asset_kind TEXT NOT NULL,
+    opened_at REAL NOT NULL,
+    closed_at REAL,
+    status TEXT NOT NULL,
+    source TEXT NOT NULL,
+    priority TEXT NOT NULL,
+    impact TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT,
+    root_cause TEXT,
+    evidence TEXT,
+    action_taken TEXT,
+    parts TEXT,
+    cost REAL,
+    assignee_id TEXT,
+    reported_by TEXT,
+    first_warning_at REAL,
+    responded_at REAL,
+    resolved_at REAL,
+    escalated_at REAL
+);
+CREATE INDEX IF NOT EXISTS ix_tickets_asset ON tickets(asset_id, opened_at);
+
+CREATE TABLE IF NOT EXISTS ticket_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id TEXT NOT NULL,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    actor TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_tev ON ticket_events(ticket_id, ts);
+
+CREATE TABLE IF NOT EXISTS contracts (
+    id TEXT PRIMARY KEY,
+    asset_id TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    coverage TEXT,
+    start_ts REAL NOT NULL,
+    end_ts REAL NOT NULL,
+    value REAL,
+    visits_per_year INTEGER,
+    status TEXT NOT NULL,
+    renewed_on REAL,
+    notes TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_contracts_asset ON contracts(asset_id, start_ts);
+
+CREATE TABLE IF NOT EXISTS reminders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    sent_at REAL NOT NULL,
+    channel TEXT,
+    recipient TEXT
+);
+
+CREATE TABLE IF NOT EXISTS service_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT NOT NULL,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    vendor_id TEXT,
+    summary TEXT,
+    cost REAL,
+    ticket_id TEXT,
+    contract_id TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_service_asset ON service_log(asset_id, ts);
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lift_id TEXT NOT NULL,
+    ts REAL NOT NULL,
+    severity TEXT NOT NULL,
+    type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT,
+    status TEXT NOT NULL,
+    ticket_id TEXT,
+    cleared_at REAL
+);
+CREATE INDEX IF NOT EXISTS ix_alerts_lift ON alerts(lift_id, ts);
+CREATE INDEX IF NOT EXISTS ix_alerts_status ON alerts(status);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+
+class Database:
+    def __init__(self, path: Path = DB_PATH):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.executescript(SCHEMA)
+        self.lock = threading.RLock()
+
+    def q(self, sql, params=()):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def one(self, sql, params=()):
+        with self.lock:
+            r = self.conn.execute(sql, params).fetchone()
+            return dict(r) if r else None
+
+    def x(self, sql, params=()):
+        with self.lock:
+            cur = self.conn.execute(sql, params)
+            return cur.lastrowid
+
+    def many(self, sql, rows):
+        with self.lock:
+            self.conn.execute("BEGIN")
+            self.conn.executemany(sql, rows)
+            self.conn.execute("COMMIT")
+
+    def get_meta(self, key, default=None):
+        r = self.one("SELECT value FROM meta WHERE key=?", (key,))
+        return json.loads(r["value"]) if r else default
+
+    def set_meta(self, key, value):
+        self.x("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, json.dumps(value)))

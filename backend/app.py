@@ -1,0 +1,401 @@
+"""Astrikos IEMS platform: device telemetry ingest, lift analytics and maintenance API."""
+import asyncio
+import os
+import threading
+import time
+from datetime import datetime
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Optional
+
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from shared.registry import (DEVICE_API_KEY, IST, LIFT_BY_ID, LIFT_SPEC, LIFTS, REVENUE_PER_BAY_HOUR, SENSOR_TYPES,
+                             TARIFF_PER_KWH, WORK_END_H, WORK_START_H, WORKSHOP)
+
+from . import schemas as s
+from .analytics import Analytics, compute_baselines
+from .cmms import CMMS
+from .db import Database
+from .engine import Engine
+
+db = Database()
+engine: Optional[Engine] = None
+analytics: Optional[Analytics] = None
+cmms = CMMS(db)
+_reset_lock = threading.Lock()
+
+# Re-anchor the demo history once a day (IST hour, -1 = off) so dates on a long-running server stay current.
+DAILY_RESET_HOUR = int(os.environ.get("DAILY_RESET_HOUR", "3"))
+
+
+def reset_demo_data():
+    """Reload fresh history in-process (same as a restart, without dropping the API)."""
+    global db, engine, analytics, cmms
+    from .seed import seed
+    with _reset_lock:
+        db.conn.close()
+        seed(verbose=False)
+        db = Database()
+        if not db.get_meta("baselines"):
+            compute_baselines(db, time.time())
+        engine = Engine(db)
+        analytics = Analytics(engine)
+        cmms = CMMS(db)
+    print("demo history re-anchored", datetime.now(IST).isoformat(timespec="seconds"), flush=True)
+
+
+async def _ticker():
+    n = 0
+    last_reset_day = datetime.now(IST).date()
+    while True:
+        try:
+            engine.tick()
+            if n % 15 == 0:
+                cmms.escalation_tick()
+            now = datetime.now(IST)
+            if DAILY_RESET_HOUR >= 0 and now.hour == DAILY_RESET_HOUR and now.date() != last_reset_day:
+                last_reset_day = now.date()
+                await asyncio.to_thread(reset_demo_data)
+        except Exception as exc:  # keep the loop alive
+            print("tick error:", exc, flush=True)
+        n += 1
+        await asyncio.sleep(2)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    global engine, analytics
+    if not db.get_meta("baselines"):
+        compute_baselines(db, time.time())
+    engine = Engine(db)
+    analytics = Analytics(engine)
+    task = asyncio.create_task(_ticker())
+    yield
+    task.cancel()
+
+
+TAGS = [
+    {"name": "Device telemetry", "description": "Endpoints the edge gateway posts sensor readings to. "
+                                                "Every request carries the `X-Device-Key` header."},
+    {"name": "Platform", "description": "Read APIs used by the dashboard."},
+    {"name": "Workflow", "description": "Alert acknowledgement and breakdown ticket actions."},
+    {"name": "Maintenance", "description": "Asset register, AMC / calibration contracts, vendors and breakdown tickets."},
+]
+
+app = FastAPI(title="Astrikos IEMS – Lift Monitoring & Maintenance API", version="1.5.0", lifespan=lifespan, openapi_tags=TAGS,
+              description="Two-post lift telemetry, condition monitoring and breakdown workflow for MSIL dealer workshops.")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+def device_auth(x_device_key: str = Header(..., alias="X-Device-Key")):
+    if x_device_key != DEVICE_API_KEY:
+        raise HTTPException(status_code=401, detail="invalid device key")
+
+
+def _lift(lift_id: str):
+    if lift_id not in LIFT_BY_ID:
+        raise HTTPException(status_code=404, detail=f"unknown lift {lift_id}")
+    return lift_id
+
+
+# ---------------------------------------------------------------- telemetry
+def _ingest(kind: str, p: dict):
+    lid = _lift(p["lift_id"])
+    ts = p["ts"].timestamp() if hasattr(p["ts"], "timestamp") else float(p["ts"])
+    if kind == "energy-meter":
+        engine.on_energy(lid, ts, p["readings"])
+    elif kind == "hydraulic-pressure":
+        engine.on_pressure(lid, ts, p["readings"])
+    elif kind == "column-height":
+        engine.on_height(lid, ts, p["readings"])
+    elif kind == "oil-health":
+        engine.on_oil(lid, ts, p["readings"])
+    elif kind == "lock-status":
+        engine.on_lock(lid, ts, p["readings"])
+    elif kind == "phase-monitor":
+        engine.on_phase(lid, ts, p["readings"])
+    elif kind == "gateway-heartbeat":
+        engine.on_heartbeat(lid, ts, p)
+
+
+def _accept(p):
+    return s.Accepted(device_id=getattr(p, "device_id", getattr(p, "gateway_id", "")), seq=getattr(p, "seq", None))
+
+
+@app.post("/api/v1/telemetry/energy-meter", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Energy meter (Selec MFM384, Modbus RTU)")
+def post_energy(p: s.EnergyMeterPayload):
+    _ingest("energy-meter", p.model_dump())
+    return _accept(p)
+
+
+@app.post("/api/v1/telemetry/hydraulic-pressure", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Hydraulic pressure transmitter (0-250 bar, 4-20 mA)")
+def post_pressure(p: s.HydraulicPressurePayload):
+    _ingest("hydraulic-pressure", p.model_dump())
+    return _accept(p)
+
+
+@app.post("/api/v1/telemetry/column-height", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Column height sensors, left and right (ultrasonic)")
+def post_height(p: s.ColumnHeightPayload):
+    _ingest("column-height", p.model_dump())
+    return _accept(p)
+
+
+@app.post("/api/v1/telemetry/oil-health", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Oil level float switch + PT100 oil temperature")
+def post_oil(p: s.OilHealthPayload):
+    _ingest("oil-health", p.model_dump())
+    return _accept(p)
+
+
+@app.post("/api/v1/telemetry/lock-status", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Arm-lock proximity switches, left and right")
+def post_lock(p: s.LockStatusPayload):
+    _ingest("lock-status", p.model_dump())
+    return _accept(p)
+
+
+@app.post("/api/v1/telemetry/phase-monitor", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Voltage & phase monitoring relay (Selec 600VPR)")
+def post_phase(p: s.PhaseMonitorPayload):
+    _ingest("phase-monitor", p.model_dump())
+    return _accept(p)
+
+
+@app.post("/api/v1/devices/gateway/heartbeat", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
+          dependencies=[Depends(device_auth)], summary="Edge gateway heartbeat")
+def post_heartbeat(p: s.GatewayHeartbeat):
+    _ingest("gateway-heartbeat", p.model_dump())
+    return _accept(p)
+
+
+_BATCH_MODELS = {
+    "energy-meter": s.EnergyMeterPayload, "hydraulic-pressure": s.HydraulicPressurePayload,
+    "column-height": s.ColumnHeightPayload, "oil-health": s.OilHealthPayload,
+    "lock-status": s.LockStatusPayload, "phase-monitor": s.PhaseMonitorPayload,
+    "gateway-heartbeat": s.GatewayHeartbeat,
+}
+
+
+@app.post("/api/v1/telemetry/batch", tags=["Device telemetry"], status_code=202,
+          dependencies=[Depends(device_auth)], summary="Store-and-forward upload of buffered readings")
+def post_batch(b: s.BatchUpload):
+    n = 0
+    for rec in b.records:
+        p = _BATCH_MODELS[rec.endpoint].model_validate(rec.payload)
+        _ingest(rec.endpoint, p.model_dump())
+        n += 1
+    return {"status": "accepted", "gateway_id": b.gateway_id, "records": n}
+
+
+# ---------------------------------------------------------------- platform
+@app.get("/api/health", include_in_schema=False)
+def health():
+    last = max([L.last_packet or 0 for L in engine.lifts.values()] + [0]) if engine else 0
+    return {"ok": True, "ts": time.time(), "history_until": db.get_meta("history_until"),
+            "last_packet": last or None}
+
+
+@app.get("/api/v1/workshop", tags=["Platform"])
+def workshop():
+    return {"workshop": WORKSHOP, "lifts": LIFTS, "spec": LIFT_SPEC, "sensor_types": SENSOR_TYPES,
+            "work_hours": [WORK_START_H, WORK_END_H], "revenue_per_bay_hour": REVENUE_PER_BAY_HOUR,
+            "tariff_per_kwh": TARIFF_PER_KWH}
+
+
+@app.get("/api/v1/overview", tags=["Platform"])
+def overview():
+    return analytics.overview()
+
+
+@app.get("/api/v1/charts/fleet", tags=["Platform"])
+def fleet_charts():
+    return analytics.fleet_charts()
+
+
+@app.get("/api/v1/lifts/availability", tags=["Platform"])
+def availability():
+    t = analytics.open_tickets()
+    out = {lid["id"]: ("down" if lid["id"] in t else "available") for lid in LIFTS}
+    gw = db.q("SELECT asset_id FROM tickets WHERE category='IoT device' AND status NOT IN ('resolved','closed')")
+    out["_gateway_faults"] = [r["asset_id"] for r in gw]
+    return out
+
+
+@app.get("/api/v1/lifts/{lift_id}", tags=["Platform"])
+def lift_detail(lift_id: str):
+    return analytics.lift_detail(_lift(lift_id))
+
+
+@app.get("/api/v1/lifts/{lift_id}/live", tags=["Platform"])
+def lift_live(lift_id: str, minutes: int = Query(10, ge=1, le=30)):
+    return analytics.live_samples(_lift(lift_id), minutes)
+
+
+@app.get("/api/v1/lifts/{lift_id}/trends", tags=["Platform"])
+def lift_trends(lift_id: str, days: int = Query(30, ge=7, le=120)):
+    return analytics.lift_trends(_lift(lift_id), days)
+
+
+@app.get("/api/v1/alerts", tags=["Platform"])
+def list_alerts(status: str = Query("active", pattern="^(active|open|acknowledged|resolved|all)$"),
+                lift_id: Optional[str] = None, limit: int = 200):
+    return analytics.alerts(status=status, lift_id=lift_id, limit=limit)
+
+
+@app.get("/api/v1/tickets", tags=["Maintenance"])
+def list_tickets(status: Optional[str] = Query(None, pattern="^(open|resolved|closed|waiting_parts)$"),
+                 asset_kind: Optional[str] = Query(None, pattern="^(lift|equipment)$"),
+                 asset_id: Optional[str] = None, limit: int = 300):
+    return cmms.tickets(status=status, asset_kind=asset_kind, asset_id=asset_id, limit=limit)
+
+
+@app.get("/api/v1/tickets/summary", tags=["Maintenance"])
+def tickets_summary():
+    return cmms.ticket_kpis()
+
+
+@app.get("/api/v1/tickets/{ticket_id}", tags=["Maintenance"])
+def get_ticket(ticket_id: str):
+    t = cmms.ticket(ticket_id)
+    if not t:
+        raise HTTPException(404, "ticket not found")
+    return t
+
+
+@app.post("/api/v1/tickets", tags=["Maintenance"], status_code=201)
+def create_ticket(body: dict = Body(...)):
+    if not body.get("asset_id"):
+        raise HTTPException(422, "asset_id required")
+    try:
+        t = cmms.create_ticket(body)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    analytics._health_cache.pop(body["asset_id"], None)
+    return t
+
+
+@app.post("/api/v1/tickets/{ticket_id}/assign", tags=["Maintenance"])
+def assign_ticket(ticket_id: str, body: dict = Body(...)):
+    try:
+        return cmms.assign(ticket_id, body.get("assignee_id"))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/api/v1/tickets/{ticket_id}/contact", tags=["Maintenance"])
+def contact_vendor(ticket_id: str, body: dict = Body(...)):
+    try:
+        return cmms.contact(ticket_id, body.get("channel", "whatsapp"), body.get("note"))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/api/v1/tickets/{ticket_id}/comment", tags=["Maintenance"])
+def comment_ticket(ticket_id: str, body: dict = Body(...)):
+    return cmms.comment(ticket_id, body.get("text", ""), body.get("actor") or "Service manager")
+
+
+@app.post("/api/v1/tickets/{ticket_id}/status", tags=["Maintenance"])
+def ticket_status(ticket_id: str, body: dict = Body(...)):
+    try:
+        t = cmms.set_status(ticket_id, body.get("status"), body)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if body.get("status") in ("resolved", "closed"):
+        _resolve_lift_alerts(t["asset_id"])
+    return t
+
+
+@app.get("/api/v1/assets", tags=["Maintenance"])
+def list_assets():
+    return cmms.assets()
+
+
+@app.get("/api/v1/assets/{asset_id}", tags=["Maintenance"])
+def get_asset(asset_id: str):
+    a = cmms.asset(asset_id)
+    if not a:
+        raise HTTPException(404, "asset not found")
+    return a
+
+
+@app.get("/api/v1/amc", tags=["Maintenance"])
+def amc():
+    return cmms.amc_overview()
+
+
+@app.post("/api/v1/contracts/{contract_id}/renew", tags=["Maintenance"])
+def renew_contract(contract_id: str, body: dict = Body(default={})):
+    try:
+        return cmms.renew(contract_id, body)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.get("/api/v1/vendors", tags=["Maintenance"])
+def vendors():
+    return cmms.vendors()
+
+
+@app.get("/api/v1/assignees", tags=["Maintenance"])
+def assignees(asset_id: Optional[str] = None):
+    return cmms.assignee_options(asset_id)
+
+
+@app.get("/api/v1/devices", tags=["Platform"])
+def devices():
+    return analytics.devices()
+
+
+# ---------------------------------------------------------------- workflow
+@app.post("/api/v1/alerts/{alert_id}/ack", tags=["Workflow"])
+def ack_alert(alert_id: int):
+    a = db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
+    if not a:
+        raise HTTPException(404, "alert not found")
+    if a["status"] == "open":
+        db.x("UPDATE alerts SET status='acknowledged' WHERE id=?", (alert_id,))
+    return db.one("SELECT * FROM alerts WHERE id=?", (alert_id,))
+
+
+@app.post("/api/v1/tickets/{ticket_id}/close", tags=["Workflow"])
+def close_ticket(ticket_id: str, body: dict = Body(default={})):
+    t = db.one("SELECT * FROM tickets WHERE id=?", (ticket_id,))
+    if not t:
+        raise HTTPException(404, "ticket not found")
+    if t["status"] != "closed":
+        t = cmms.set_status(ticket_id, "closed", body)
+        _resolve_lift_alerts(t["asset_id"])
+    return t
+
+
+def _resolve_lift_alerts(asset_id):
+    if asset_id not in LIFT_BY_ID:
+        return
+    now = time.time()
+    keep = ("LOCK_NOT_ENGAGED", "SENSOR_FAULT", "GATEWAY_OFFLINE", "HEIGHT_SENSOR_FAULT", "LOCK_SENSOR_SUSPECT",
+            "WEAK_SIGNAL", "GAP_TREND", "HIGH_ENERGY")
+    for a in db.q("SELECT id, type FROM alerts WHERE lift_id=? AND status IN ('open','acknowledged') AND ts <= ?",
+                  (asset_id, now)):
+        if a["type"] not in keep:
+            db.x("UPDATE alerts SET status='resolved', cleared_at=? WHERE id=?", (now, a["id"]))
+            engine.forget_alert(a["id"])
+    analytics._health_cache.pop(asset_id, None)
+
+
+# ---------------------------------------------------------------- dashboard
+# In production the dashboard is served separately (pm2 `serve` on the frontend port).
+# Local all-in-one runs (run.py) set SERVE_FRONTEND=1 to serve the built dashboard here too.
+DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if os.environ.get("SERVE_FRONTEND") == "1" and DIST.exists():
+    app.mount("/", StaticFiles(directory=str(DIST), html=True), name="dashboard")
+else:
+    @app.get("/", include_in_schema=False)
+    def root():
+        return {"service": "Astrikos IEMS platform API", "status": "ok", "docs": "/docs", "health": "/api/health"}
