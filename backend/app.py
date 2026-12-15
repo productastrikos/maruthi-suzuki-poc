@@ -90,7 +90,7 @@ TAGS = [
     {"name": "Maintenance", "description": "Asset register, AMC / calibration contracts, vendors and breakdown tickets."},
 ]
 
-app = FastAPI(title="Astrikos IEMS – Lift Monitoring & Maintenance API", version="1.5.0", lifespan=lifespan, openapi_tags=TAGS,
+app = FastAPI(title="Astrikos IEMS", version="1.5.0", lifespan=lifespan, openapi_tags=TAGS,
               description="Two-post lift telemetry, condition monitoring and breakdown workflow for MSIL dealer workshops.")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
