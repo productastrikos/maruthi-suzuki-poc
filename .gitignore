@@ -8,9 +8,9 @@ __pycache__/
 frontend/node_modules/
 frontend/dist/
 
-# Runtime data (recreated on start)
-data/
-data-*/
+# Runtime data (recreated on start). Anchored to the repo root so frontend/src/data/ (source code) is not ignored.
+/data/
+/data-*/
 
 # Demo video tooling and output (kept offline, not part of the deployment)
 demo/
