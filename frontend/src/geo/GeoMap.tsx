@@ -8,7 +8,7 @@ const TILE_URL = import.meta.env.VITE_MAP_TILES as string | undefined
 const TILE_ATTR = '&copy; OpenStreetMap contributors'
 
 function popupHtml(w: Workshop) {
-  const live = w.iot === 'live'
+  const pilot = w.iot === 'pilot'
   return `<div style="font:12px Inter,system-ui,sans-serif;min-width:220px">
     <div style="font-weight:700;font-size:13px">${w.name}</div>
     <div style="color:#5d6573;margin:2px 0 8px">${w.code} · ${w.city}, ${w.state}</div>
@@ -18,9 +18,9 @@ function popupHtml(w: Workshop) {
       <tr><td style="color:#5d6573">Equipment / two-post lifts</td><td style="text-align:right">${w.equipment} / ${w.lifts}</td></tr>
       <tr><td style="color:#5d6573">Overdue · under repair</td><td style="text-align:right">${w.overdue} · ${w.underRepair}</td></tr>
     </table>
-    ${live ? '<div style="margin-top:8px;color:#3b6fe0;font-weight:700">● IoT lift pilot – live data</div>' : ''}
+    ${pilot ? '<div style="margin-top:8px;color:#3b6fe0;font-weight:700">Pilot workshop</div>' : ''}
     <div style="margin-top:8px;display:flex;gap:10px">
-      <a href="#/dealer/${w.dealerId}">Dealer view →</a>${live ? '<a href="#/">Live lift dashboard →</a>' : ''}
+      <a href="#/dealer/${w.dealerId}">Dealer view →</a>${pilot ? '<a href="#/equipment">Equipment register →</a>' : ''}
     </div></div>`
 }
 
@@ -43,15 +43,15 @@ export default function GeoMap({ workshops, height = 520, focusKey }: { workshop
     const lg = layer.current
     if (!m || !lg) return
     lg.clearLayers()
-    const sorted = [...workshops].sort((a, b) => (a.iot === 'live' ? 1 : 0) - (b.iot === 'live' ? 1 : 0))
+    const sorted = [...workshops].sort((a, b) => (a.iot === 'pilot' ? 1 : 0) - (b.iot === 'pilot' ? 1 : 0))
     for (const w of sorted) {
-      const live = w.iot === 'live'
+      const live = w.iot === 'pilot'
       const mk = L.circleMarker([w.lat, w.lon], {
         radius: live ? 11 : 5 + Math.min(5, w.equipment / 14),
         color: live ? '#3b6fe0' : '#ffffff', weight: live ? 3 : 1.2,
         fillColor: complianceColor(w.compliance), fillOpacity: 0.9,
       }).bindPopup(popupHtml(w))
-      if (live) mk.bindTooltip('IoT pilot · live', { permanent: true, direction: 'right', offset: [10, 0], className: 'pilot-tip' })
+      if (live) mk.bindTooltip('Pilot workshop', { permanent: true, direction: 'right', offset: [10, 0], className: 'pilot-tip' })
       lg.addLayer(mk)
     }
     if (workshops.length) {

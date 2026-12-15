@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { getJSON, usePoll, type Any } from '../api'
 import { AlertList, KpiCard } from '../components'
+import { SHOW_IOT } from '../config'
 import { RenewModal } from '../contracts'
-import { FlowBar } from '../flow'
 import { dateTimeIST, dateYIST } from '../format'
 import { IAlert, IBell, ICalendar, IShield, ITicket, IWrench } from '../icons'
 import { CompleteServiceModal, ResolveTicketModal } from '../serviceUi'
 import { PlanTaskModal } from './Planning'
 
-const TABS: [string, string][] = [['all', 'All'], ['service_due', 'Service due'], ['contract_renewal', 'Contracts'], ['breakdown', 'Breakdowns'], ['iot', 'Lift sensors']]
+const TABS: [string, string][] = [['all', 'All'], ['service_due', 'Service due'], ['contract_renewal', 'Contracts'], ['breakdown', 'Breakdowns'],
+  ...(SHOW_IOT ? [['iot', 'Lift sensors'] as [string, string]] : [])]
 const TYPE_TAG: Record<string, [string, string]> = {
   service_due: ['SERVICE DUE', 'b-blue'], contract_renewal: ['CONTRACT', 'b-purple'], breakdown: ['BREAKDOWN', 'b-red'],
 }
@@ -21,8 +22,8 @@ function ReminderIcon({ r }: { r: Any }) {
 }
 
 export default function Alerts() {
-  const rem = usePoll<Any>('/api/v1/reminders', 8000)
-  const iot = usePoll<Any[]>('/api/v1/alerts?status=active&limit=150', 5000)
+  const rem = usePoll<Any>('/api/v1/reminders', 15000)
+  const iot = usePoll<Any[]>(SHOW_IOT ? '/api/v1/alerts?status=active&limit=150' : null, 15000)
   const [tab, setTab] = useState('all')
   const [completing, setCompleting] = useState<Any>(null)
   const [rescheduling, setRescheduling] = useState<Any>(null)
@@ -47,11 +48,11 @@ export default function Alerts() {
 
   return (
     <>
-      <FlowBar step={3} />
       <div className="page-head">
         <div>
           <h2>Alerts &amp; Reminders</h2>
-          <div className="sub">Reminders go out before each due date, then escalate if nothing is done · breakdowns and lift sensor alerts are listed with them</div>
+          <div className="sub">Reminders before each due date, escalation if nothing is done · open breakdowns are listed with them
+            {!SHOW_IOT && <> · <span className="badge b-slate" title="Email / WhatsApp delivery is proposed; reminders are shown here in the dashboard">PROPOSED</span> delivery by email and WhatsApp</>}</div>
         </div>
         <div className="tabs" role="tablist">
           {TABS.map(([v, l]) => (
@@ -63,13 +64,13 @@ export default function Alerts() {
       {k && (
         <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
           <KpiCard icon={<IBell />} title="Needs Action" value={k.critical + iotCritical}
-            subs={[{ lbl: 'Reminders', val: k.critical }, { lbl: 'Lift alerts', val: iotCritical }]}
+            subs={SHOW_IOT ? [{ lbl: 'Reminders', val: k.critical }, { lbl: 'Lift alerts', val: iotCritical }] : [{ lbl: 'Critical', val: k.critical }, { lbl: 'To watch', val: k.warning }]}
             status={k.critical + iotCritical ? { text: 'CRITICAL', tone: 'bad' } : { text: 'NOTHING CRITICAL', tone: 'good' }} />
           <KpiCard icon={<IWrench />} title="Services Overdue" value={k.service_overdue} subs={[{ lbl: 'Due or overdue', val: k.service_due }, { lbl: 'Reminder', val: 'auto' }]}
             status={k.service_overdue ? { text: 'ESCALATING', tone: 'bad' } : { text: 'ON SCHEDULE', tone: 'good' }} link="#/planning" />
-          <KpiCard icon={<IShield />} title="Contracts" value={k.contracts} subs={[{ lbl: 'Window', val: '90 / 60 / 30 d' }, { lbl: 'Via', val: 'Email + WhatsApp' }]}
+          <KpiCard icon={<IShield />} title="Contracts" value={k.contracts} subs={[{ lbl: 'Window', val: '90 / 60 / 30 d' }, { lbl: 'Email / WhatsApp', val: 'proposed' }]}
             status={k.contracts ? { text: 'RENEWAL TRACKING', tone: 'warn' } : { text: 'ALL ACTIVE', tone: 'good' }} link="#/planning" />
-          <KpiCard icon={<ITicket />} title="Open Breakdowns" value={k.breakdowns} subs={[{ lbl: 'Lift sensors', val: iotList.length }, { lbl: 'Close with', val: 'proof' }]}
+          <KpiCard icon={<ITicket />} title="Open Breakdowns" value={k.breakdowns} subs={SHOW_IOT ? [{ lbl: 'Lift sensors', val: iotList.length }] : [{ lbl: 'Reported via', val: 'QR tag / desk' }]}
             status={k.breakdowns ? { text: 'AWAITING REPAIR', tone: 'warn' } : { text: 'NONE OPEN', tone: 'good' }} link="#/service" />
         </div>
       )}
@@ -77,7 +78,7 @@ export default function Alerts() {
 
       {tab !== 'iot' && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-head"><div><div className="card-title">Reminders &amp; follow-ups</div><div className="card-sub">Most urgent first · each one closes when the service is marked done with proof</div></div></div>
+          <div className="card-head"><div><div className="card-title">Reminders &amp; follow-ups</div><div className="card-sub">Most urgent first · each one closes when the service is marked done</div></div></div>
           {!rem.data ? <div className="loading">Loading…</div> : (
             <div className="list" style={{ marginTop: 6 }}>
               {shown.map((r) => {
@@ -87,19 +88,19 @@ export default function Alerts() {
                   <div className="list-item" key={r.id}>
                     <div className="li-ico" style={{ background: SEV_BG[r.severity] }}><ReminderIcon r={r} /></div>
                     <div className="li-main">
-                      <div className="li-title">{r.drilldown ? <a href={r.drilldown}>{r.asset_name}</a> : r.asset_name} · {r.title}</div>
+                      <div className="li-title">{SHOW_IOT && r.drilldown ? <a href={r.drilldown}>{r.asset_name}</a> : r.asset_name} · {r.title}</div>
                       <div className="li-detail">{r.detail}</div>
                       <div className="li-meta">
                         <span className={`badge ${tagCls}`}>{tagTxt}</span>
-                        {last ? <span className="card-sub" title={r.sent.map((s: Any) => `${s.stage}: ${dateTimeIST(s.ts)} · ${s.channel} → ${s.to}`).join('\n')}>
-                          ✉ {last.stage} sent {dateTimeIST(last.ts)} · {last.channel}{r.sent.length > 1 ? ` (+${r.sent.length - 1} earlier)` : ''}</span>
+                        {last ? <span className="card-sub" title={r.sent.map((s: Any) => `${s.stage}: ${dateTimeIST(s.ts)} → ${s.to}`).join('\n')}>
+                          {last.stage} {dateTimeIST(last.ts)}{r.sent.length > 1 ? ` (+${r.sent.length - 1} earlier)` : ''}</span>
                           : r.type !== 'breakdown' && <span className="card-sub">No reminder sent yet</span>}
                         {r.action.type === 'complete' && <>
                           <button className="btn btn-sm btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Mark done</button>
                           <button className="btn btn-sm" onClick={() => withPlan(r, (p) => setRescheduling(p))}>Reschedule</button></>}
                         {r.action.type === 'renew' && <button className="btn btn-sm btn-primary" onClick={() => setRenew(r.action.contract)}>Renew contract</button>}
                         {r.action.type === 'ticket' && <>
-                          <button className="btn btn-sm btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Resolve with proof</button>
+                          <button className="btn btn-sm btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Resolve</button>
                           <a className="btn btn-sm" href={`#/ticket/${r.action.ticket_id}`}>Open ticket</a></>}
                       </div>
                     </div>
@@ -113,7 +114,7 @@ export default function Alerts() {
         </div>
       )}
 
-      {(tab === 'all' || tab === 'iot') && (
+      {SHOW_IOT && (tab === 'all' || tab === 'iot') && (
         <div className="card">
           <div className="card-head"><div><div className="card-title">Lift sensor alerts</div><div className="card-sub">Two-post lifts · IoT rules, baseline deviations, safety rules and device health</div></div></div>
           <div style={{ paddingTop: 6 }}>

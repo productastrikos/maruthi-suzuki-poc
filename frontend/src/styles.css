@@ -330,24 +330,10 @@ table.t td.mono, table.t td .mono { white-space: nowrap; }
 .role-select { border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12.5px; font-weight: 600; background: #fff; }
 .role-chip { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 
-/* ---------- maintenance flow (register -> dues -> alerts -> completion with proof -> drill-down) ---------- */
-.nav-n { width: 20px; height: 20px; border-radius: 50%; background: var(--slate-soft); color: var(--muted); display: grid; place-items: center; font-size: 11px; font-weight: 800; flex-shrink: 0; }
-.nav-item.active .nav-n { background: var(--blue); color: #fff; }
+/* ---------- equipment & maintenance pages ---------- */
 .nav-sub { margin: 2px 0 4px 18px; padding-left: 8px; border-left: 2px solid var(--border); }
 .nav-sub .nav-item { padding: 6px 8px; font-size: 12px; }
 
-.flowbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
-.flow-step { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); background: var(--card); border-radius: var(--radius); color: var(--text); position: relative; min-width: 0; }
-.flow-step:hover { text-decoration: none; border-color: var(--border-strong); background: #fafbfd; }
-.flow-step.on { border-color: var(--blue); background: var(--blue-soft); box-shadow: 0 0 0 1px var(--blue) inset; }
-.flow-n { width: 26px; height: 26px; border-radius: 50%; background: var(--slate-soft); color: var(--muted); display: grid; place-items: center; font-weight: 800; font-size: 12.5px; flex-shrink: 0; }
-.flow-step.on .flow-n { background: var(--blue); color: #fff; }
-.flow-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.flow-txt b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.flow-txt small { color: var(--muted); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.flow-note { font-size: 10.5px; font-weight: 700; color: var(--muted); background: var(--slate-soft); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
-.flow-note.bad { color: var(--red); background: var(--red-soft); }
-.flow-step.on .flow-note:not(.bad) { background: #fff; }
 
 /* ---------- equipment register ---------- */
 .search { border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12.5px; min-width: 230px; background: #fff; }
@@ -364,7 +350,7 @@ table.eq .row-actions .btn { white-space: nowrap; }
 .foot-note { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
 .group-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 4px 0 8px; }
 
-/* ---------- forms: wizard, plan editor, proof picker ---------- */
+/* ---------- forms: wizard, plan editor, document picker ---------- */
 .modal.wide { width: 860px; }
 .steps { display: flex; gap: 8px; }
 .step { flex: 1; display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; color: var(--faint); border-bottom: 3px solid var(--border); padding-bottom: 8px; }
@@ -402,6 +388,12 @@ table.plan-edit td { vertical-align: middle; padding: 6px 8px; }
 .overdue-strip .cal-chip { max-width: 260px; }
 
 @media (max-width: 1280px) {
-  .flowbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tiles-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ---------- document and category icons ---------- */
+.eq-ico { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--slate-soft); color: var(--muted); margin-right: 8px; vertical-align: -6px; }
+.tile-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--slate-soft); color: #3c4452; }
+.tile-pick.on .tile-ico { background: #fff; color: var(--blue); }
+.doc-ico { display: inline-grid; place-items: center; color: var(--muted); }
+.doc-link { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

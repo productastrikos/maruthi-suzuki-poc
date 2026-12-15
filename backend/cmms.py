@@ -177,7 +177,7 @@ class CMMS:
                        f"resolution SLA {a['resolution_sla_h']} h", "System", now + 1)
             if a["type"] == "vendor":
                 v = VENDOR_BY_ID[assignee]
-                self.event(tid, "notified", f"WhatsApp and email sent to {v['contact']} ({v['name']})", "System", now + 2)
+                self.event(tid, "notified", f"Vendor notified: {v['contact']} ({v['name']})", "System", now + 2)
         return self.ticket(tid)
 
     def assign(self, tid, assignee_id, actor="Service manager"):
@@ -192,7 +192,7 @@ class CMMS:
                    actor)
         if a["type"] == "vendor":
             v = VENDOR_BY_ID[assignee_id]
-            self.event(tid, "notified", f"WhatsApp and email sent to {v['contact']} ({v['name']})", "System")
+            self.event(tid, "notified", f"Vendor notified: {v['contact']} ({v['name']})", "System")
         return self.ticket(tid)
 
     def contact(self, tid, channel, note=None, actor="Service manager"):
@@ -318,8 +318,8 @@ class CMMS:
         lifts_open = self.db.q("SELECT asset_id, id, title, impact FROM tickets WHERE asset_kind='lift' AND status IN "
                                "('open','assigned','in_progress','waiting_parts')")
         return {"equipment": out, "lifts": {"count": len(LIFTS), "amc": "Not covered", "open_tickets": lifts_open,
-                                            "note": "No AMC on lifts – breakdowns handled by LiftPro Hydraulics on call. "
-                                                    "Annual AMC quote requested for all 18 lifts."}}
+                                            "note": "No AMC on lifts – breakdowns handled by LiftPro Lift Services on call. "
+                                                    f"Annual AMC quote requested for {'both' if len(LIFTS) == 2 else f'all {len(LIFTS)}'} lifts."}}
 
     def asset(self, asset_id, now=None):
         now = now or time.time()

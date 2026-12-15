@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { getJSON, postJSON, type Any } from '../api'
+import { ICheckCircle } from '../icons'
 
 const ISSUES: Record<string, string[]> = {
-  lift: ['Not lifting', 'Not lowering', 'Lock not releasing', 'Oil leak', 'Noise / jerky', 'Other'],
+  lift: ['Not lifting', 'Not lowering', 'Lock not releasing', 'Columns uneven', 'Noise / jerky', 'Other'],
   'Wheel alignment': ['Cameras not detecting', 'Wrong readings', 'Turntable stuck', 'Software error', 'Other'],
   'Wheel balancing': ['Inconsistent readings', 'Not spinning', 'Display error', 'Other'],
   'Compressed air': ['Low pressure', 'Water in air line', 'Tripping / stopping', 'Noise / leak', 'Other'],
-  'AC service': ['Vacuum not reached', 'Gas recovery fault', 'Scale / display error', 'Other'],
   'Emission testing (PUC)': ['Calibration due', 'Leak test failing', 'Readings unstable', 'Printer / software', 'Other'],
 }
 
@@ -47,7 +47,7 @@ export default function QrReport({ assetId }: { assetId: string }) {
         </div>
         {done ? (
           <div className="phone-body">
-            <div style={{ fontSize: 40, textAlign: 'center' }}>✅</div>
+            <div className="tone-good" style={{ textAlign: 'center' }}><ICheckCircle size={44} /></div>
             <div style={{ textAlign: 'center', fontWeight: 700, fontSize: 16 }}>Breakdown reported</div>
             <div style={{ textAlign: 'center' }} className="card-sub">Ticket <b className="mono">{done.id}</b> · assigned to {done.sla?.assignee?.name}</div>
             <div className="hint" style={{ textAlign: 'center' }}>The downtime clock has started. You will get an update when the technician is on the way.</div>

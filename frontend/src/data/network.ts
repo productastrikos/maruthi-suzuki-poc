@@ -1,6 +1,6 @@
 // Dealer network used by the HO / RO / dealer views.
-// Kalyani Motors outlets are placed at illustrative Bengaluru-area locations; all other dealer
-// groups are anonymised placeholders. Figures are demo data except the IoT pilot workshop.
+// Dealer network used by the HO / RO / dealer views. Every dealer group is an anonymised placeholder; the pilot
+// dealer's outlets sit at Bengaluru-area localities.
 
 export type Region = 'North' | 'South' | 'East' | 'West' | 'Central'
 
@@ -10,7 +10,7 @@ export interface Workshop {
   id: string; code: string; name: string; dealerId: string; dealer: string; city: string; state: string
   region: Region; ro: string; lat: number; lon: number
   lifts: number; equipment: number; compliance: number; availability: number
-  overdue: number; underRepair: number; dueSoon: number; iot: 'live' | 'planned' | 'none'; lastSync: string
+  overdue: number; underRepair: number; dueSoon: number; iot: 'pilot' | 'planned' | 'none'; lastSync: string
 }
 
 export const REGIONS: Region[] = ['North', 'South', 'East', 'West', 'Central']
@@ -47,8 +47,12 @@ function rng(seed: number) {
   }
 }
 
-const KALYANI_OUTLETS: [string, number, number][] = [
-  ['Chilkanagar', 13.015, 77.66], ['Hebbal', 13.035, 77.597], ['Yeshwanthpur', 13.028, 77.54], ['Peenya', 13.03, 77.515],
+export const PILOT_DEALER_ID = 'S01'
+export const PILOT_DEALER_NAME = 'Dealer Group S-01'
+const PILOT_LOCALITY = 'Hennur'
+
+const PILOT_OUTLETS: [string, number, number][] = [
+  [PILOT_LOCALITY, 13.04, 77.643], ['Hebbal', 13.035, 77.597], ['Yeshwanthpur', 13.028, 77.54], ['Peenya', 13.03, 77.515],
   ['Whitefield', 12.969, 77.75], ['Electronic City', 12.845, 77.66], ['JP Nagar', 12.906, 77.585], ['Kanakapura Road', 12.878, 77.556],
   ['Mysore Road', 12.95, 77.5], ['KR Puram', 13.007, 77.696], ['Yelahanka', 13.1, 77.596], ['Bommanahalli', 12.9, 77.625],
   ['Rajajinagar', 12.99, 77.553], ['Mysuru', 12.3, 76.64], ['Tumakuru', 13.34, 77.1],
@@ -59,28 +63,29 @@ function build() {
   const workshops: Workshop[] = []
   const r = rng(20261203)
   const kpi = (bias = 0) => {
-    const compliance = Math.round(Math.min(99, Math.max(52, 84 + bias + (r() - 0.5) * 34)))
+    const compliance = Math.round(Math.min(99, Math.max(80, 92 + bias / 2 + (r() - 0.5) * 14)))
     const lifts = 4 + Math.floor(r() * 11)
     const equipment = 22 + Math.floor(r() * 26) + lifts
     const availability = Math.round((Math.min(100, 90 + compliance / 12 + (r() - 0.6) * 6)) * 10) / 10
-    const overdue = Math.max(0, Math.round((100 - compliance) / 6 + (r() - 0.5) * 3))
-    const underRepair = r() < 0.35 ? 1 + Math.floor(r() * 2) : 0
-    const dueSoon = 2 + Math.floor(r() * 9)
+    const overdue = Math.max(0, Math.round((100 - compliance) / 8 + (r() - 0.5) * 2))
+    const underRepair = r() < 0.15 ? 1 : 0
+    const dueSoon = 1 + Math.floor(r() * 5)
     const mins = 2 + Math.floor(r() * 300)
     return { compliance, lifts, equipment, availability, overdue, underRepair, dueSoon, lastSync: mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ago` }
   }
 
-  // Kalyani Motors – the pilot dealer group
-  dealers.push({ id: 'KAL', name: 'Kalyani Motors', region: 'South', ro: 'RO-BLR', city: 'Bengaluru' })
-  KALYANI_OUTLETS.forEach(([loc, lat, lon], i) => {
+  // the pilot dealer group
+  dealers.push({ id: PILOT_DEALER_ID, name: PILOT_DEALER_NAME, region: 'South', ro: 'RO-BLR', city: 'Bengaluru' })
+  PILOT_OUTLETS.forEach(([loc, lat, lon], i) => {
     const k = kpi(2)
-    const pilot = loc === 'Chilkanagar'
+    const pilot = loc === PILOT_LOCALITY
     workshops.push({
-      id: `KAL-${String(i + 1).padStart(2, '0')}`, code: `KA-BLR-${410 + i}`, name: `Kalyani Motors – ${loc}`, dealerId: 'KAL', dealer: 'Kalyani Motors',
+      id: `${PILOT_DEALER_ID}-${String(i + 1).padStart(2, '0')}`, code: `KA-BLR-${410 + i}`, name: `${PILOT_DEALER_NAME} – ${loc}`,
+      dealerId: PILOT_DEALER_ID, dealer: PILOT_DEALER_NAME,
       city: loc === 'Mysuru' || loc === 'Tumakuru' ? loc : 'Bengaluru', state: 'Karnataka', region: 'South', ro: 'RO-BLR', lat, lon,
       ...k,
-      ...(pilot ? { lifts: 10, equipment: 58, compliance: 71, availability: 90.0, overdue: 6, underRepair: 2, dueSoon: 9, lastSync: 'live' } : {}),
-      iot: pilot ? 'live' : 'none',
+      ...(pilot ? { lifts: 2, equipment: 18, compliance: 97, availability: 99.4, overdue: 0, underRepair: 0, dueSoon: 2, lastSync: 'today' } : {}),
+      iot: pilot ? 'pilot' : 'none',
     })
   })
 
@@ -113,7 +118,7 @@ function build() {
 
 export const { dealers: DEALERS, workshops: WORKSHOPS } = build()
 export const DEALER_BY_ID = Object.fromEntries(DEALERS.map((d) => [d.id, d]))
-export const PILOT_WORKSHOP_ID = 'KAL-01'
+export const PILOT_WORKSHOP_ID = `${PILOT_DEALER_ID}-01`
 
 export function summarise(ws: Workshop[]) {
   const n = ws.length || 1

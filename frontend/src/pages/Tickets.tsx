@@ -21,7 +21,7 @@ export default function Tickets() {
       <div className="page-head">
         <div>
           <h2>Breakdown Tickets</h2>
-          <div className="sub">Lifts and workshop equipment · raised from sensors, QR tags or the service desk · downtime clock and vendor SLA on every ticket</div>
+          <div className="sub">Lifts and workshop equipment · raised from QR tags or the service desk · downtime and vendor SLA on every ticket</div>
         </div>
         <button className="btn btn-primary" onClick={() => setRaise(true)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Raise ticket</button>
       </div>

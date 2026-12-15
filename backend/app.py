@@ -28,7 +28,7 @@ engine: Optional[Engine] = None
 analytics: Optional[Analytics] = None
 cmms = CMMS(db)
 planner = Planner(db, cmms)
-MAX_BODY_BYTES = 40 * 1024 * 1024      # a service completion carries its proof documents (base64) in one request
+MAX_BODY_BYTES = 40 * 1024 * 1024      # a service completion or document upload carries its files (base64) in one request
 _reset_lock = threading.Lock()
 
 # Re-anchor the demo history once a day (IST hour, -1 = off) so dates on a long-running server stay current.
@@ -99,7 +99,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 async def limit_body(request: Request, call_next):
     if int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
         return JSONResponse({"detail": "Upload too large (max 40 MB per request)"}, status_code=413)
-    return await call_next(request)
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.endswith(".html"):          # served dashboard page: always fetch the latest build
+        response.headers["Cache-Control"] = "no-cache"
+    elif path.startswith("/api/") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"     # API data is never cached by the browser
+    return response
 
 
 def device_auth(x_device_key: str = Header(..., alias="X-Device-Key")):
@@ -318,7 +324,7 @@ def comment_ticket(ticket_id: str, body: dict = Body(...)):
 @app.post("/api/v1/tickets/{ticket_id}/status", tags=["Maintenance"])
 def ticket_status(ticket_id: str, body: dict = Body(...)):
     try:
-        t = planner.resolve_ticket(ticket_id, body.get("status"), body)     # resolving needs proof of the repair
+        t = planner.resolve_ticket(ticket_id, body.get("status"), body)     # documents of the repair are optional
     except ValueError as e:
         raise HTTPException(422, str(e))
     if body.get("status") in ("resolved", "closed"):
@@ -334,9 +340,8 @@ def _422(fn, *a, **kw):
         raise HTTPException(422, str(e))
 
 
-# ---- workshop maintenance flow: 1 register -> 2 service dues & planning -> 3 alerts & reminders -> 4 completion with proof
-# ---- (5: only the two-post lift has a drill-down; every other equipment is managed from the register list)
-@app.get("/api/v1/equipment", tags=["Maintenance"], summary="Equipment register with status, next service and drill-down link")
+# ---- workshop maintenance: register -> service dues & planning -> alerts & reminders -> service completion (+ documents)
+@app.get("/api/v1/equipment", tags=["Maintenance"], summary="Equipment register with status and next service")
 def list_equipment(include_retired: bool = False):
     return planner.equipment(include_retired=include_retired)
 
@@ -356,7 +361,7 @@ def retire_equipment(equipment_id: str, body: dict = Body(default={})):
     return _422(planner.retire_equipment, equipment_id, body.get("reason"))
 
 
-@app.get("/api/v1/flow/summary", tags=["Maintenance"], summary="Counts for each step of the maintenance flow")
+@app.get("/api/v1/flow/summary", tags=["Maintenance"], summary="Counts for the sidebar: dues, alerts, open work, documents")
 def flow_summary():
     return planner.summary()
 
@@ -392,12 +397,12 @@ def reminders():
 
 
 @app.post("/api/v1/service/complete", tags=["Maintenance"], status_code=201,
-          summary="Record a completed service; at least one proof document (invoice, report, photo) is mandatory")
+          summary="Record a completed service; invoices, challans or reports can be attached (optional)")
 def complete_service(body: dict = Body(...)):
     return _422(planner.complete, body)
 
 
-@app.get("/api/v1/service/records", tags=["Maintenance"], summary="Completed services with their proof documents")
+@app.get("/api/v1/service/records", tags=["Maintenance"], summary="Completed services with their documents")
 def service_records(asset_id: Optional[str] = None, kind: Optional[str] = None, limit: int = Query(300, ge=1, le=1000)):
     return planner.records(asset_id=asset_id, kind=kind, limit=limit)
 
@@ -407,7 +412,18 @@ def service_awaiting():
     return planner.awaiting()
 
 
-@app.get("/api/v1/proofs/{proof_id}/file", tags=["Maintenance"], summary="Download a proof document")
+@app.post("/api/v1/equipment/{equipment_id}/documents", tags=["Maintenance"], status_code=201,
+          summary="Upload documents for an equipment: delivery challan, purchase order, invoice, report or photo")
+def upload_documents(equipment_id: str, body: dict = Body(...)):
+    return _422(planner.add_documents, equipment_id, body)
+
+
+@app.get("/api/v1/documents", tags=["Maintenance"], summary="All documents on file (uploaded, or attached to services and repairs)")
+def list_documents(asset_id: Optional[str] = None, kind: Optional[str] = None, limit: int = Query(300, ge=1, le=1000)):
+    return planner.documents(asset_id=asset_id, kind=kind, limit=limit)
+
+
+@app.get("/api/v1/proofs/{proof_id}/file", tags=["Maintenance"], summary="Download a document")
 def proof_file(proof_id: str):
     hit = planner.proof_file(proof_id)
     if not hit:

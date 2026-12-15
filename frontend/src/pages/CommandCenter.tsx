@@ -2,7 +2,6 @@ import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, 
 import { usePoll, type Any } from '../api'
 import { AlertList, DownCard, KpiCard } from '../components'
 import { duration, healthTone, inrShort, num, STATUS_LABEL, timeIST } from '../format'
-import { FlowBar } from '../flow'
 import { IActivity, IBell, IClock, IGauge, ILift, IRupee, IWrench } from '../icons'
 
 function Bay({ l }: { l: Any }) {
@@ -51,11 +50,10 @@ export default function CommandCenter({ overview }: { overview: Any }) {
 
   return (
     <>
-      <FlowBar step={5} />
       <div className="page-head">
         <div>
           <h2>Two-Post Lifts · Command Center</h2>
-          <div className="sub">The one equipment with a live drill-down so far: 18 lifts · availability, downtime, utilisation &amp; condition · <a href="#/equipment">back to the equipment register</a></div>
+          <div className="sub">Proposed IoT drill-down for the two-post lift: 18 lifts · availability, downtime, utilisation &amp; condition · <a href="#/equipment">back to the equipment register</a></div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <span className="pill-count">{k.gateways_online}/{k.gateways_total} GATEWAYS ONLINE</span>
@@ -93,7 +91,7 @@ export default function CommandCenter({ overview }: { overview: Any }) {
           <div className="card-head">
             <div>
               <div className="card-title">Workshop Floor Plan · Two-Post Lifts</div>
-              <div className="card-sub">Live status from energy meter, height, pressure and lock sensors on every lift</div>
+              <div className="card-sub">Status from energy meter, height, pressure and lock sensors on every lift</div>
             </div>
             <div className="legend">
               <span><i style={{ background: 'var(--green)' }} />In use</span>
@@ -137,7 +135,7 @@ export default function CommandCenter({ overview }: { overview: Any }) {
           <div className="card">
             <div className="card-head">
               <div>
-                <div className="card-title">Live Alerts</div>
+                <div className="card-title">Sensor Alerts</div>
                 <div className="card-sub">IoT, predictive &amp; safety events</div>
               </div>
               {k.alerts_critical > 0 && <span className="badge b-red">{k.alerts_critical} CRITICAL</span>}

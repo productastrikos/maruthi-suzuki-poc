@@ -52,7 +52,7 @@ export function Modal({ title, sub, onClose, children, footer, wide }: {
   )
 }
 
-const CATEGORIES = ['Mechanical', 'Hydraulic', 'Electrical', 'Power supply', 'Controls', 'Safety system', 'Calibration', 'IoT device', 'General']
+const CATEGORIES = ['Mechanical', 'Pneumatic', 'Electrical', 'Power supply', 'Controls', 'Safety system', 'Calibration', 'General']
 
 export function RaiseTicket({ assetId, onClose, onCreated }: { assetId?: string; onClose: () => void; onCreated: (t: Any) => void }) {
   const [assets, setAssets] = useState<Any[]>([])

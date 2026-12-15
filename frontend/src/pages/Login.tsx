@@ -4,8 +4,8 @@ const WHAT: Record<RoleId, string[]> = {
   ho: ['India map of all dealer workshops', 'Compliance, availability and overdue by region / RO / dealer', 'Equipment master and dealer onboarding'],
   ro: ['Region map filtered to own RO', 'Dealer and workshop drill-down', 'Approve dealer onboarding'],
   dealer: ['All own workshops on one page', 'Reports for each outlet', 'Add workshops and invite users'],
-  workshop: ['Equipment register and schedules', 'Live two-post lift dashboard (IoT pilot)', 'Breakdown tickets, AMC and vendors'],
-  tech: ['Tablet app', 'Register equipment and pick the lift type', 'Log maintenance with invoice photo'],
+  workshop: ['Equipment register and schedules', 'Service dues, reminders and completion records', 'Breakdown tickets, AMC and vendors'],
+  tech: ['Tablet app', 'Register equipment and pick the lift type', 'Log maintenance, upload challans and POs'],
 }
 
 export default function Login({ onPick }: { onPick: (r: RoleId) => void }) {
@@ -14,7 +14,7 @@ export default function Login({ onPick }: { onPick: (r: RoleId) => void }) {
       <div style={{ background: 'linear-gradient(160deg, #1b1e24, #111317)', color: '#e9ecf1', padding: '56px 44px', display: 'flex', flexDirection: 'column' }}>
         <img src="./astrikos-logo.png" alt="Astrikos" style={{ width: 210 }} />
         <div style={{ fontSize: 30, fontWeight: 700, marginTop: 48, lineHeight: 1.25 }}>Intelligent Equipment Management System</div>
-        <div style={{ color: '#aab2c0', marginTop: 12, fontSize: 15, lineHeight: 1.6 }}>Workshop equipment register, maintenance schedules, reminders, evidence and dashboards for the dealer network.</div>
+        <div style={{ color: '#aab2c0', marginTop: 12, fontSize: 15, lineHeight: 1.6 }}>Workshop equipment register, maintenance schedules, reminders, service records and dashboards for the dealer network.</div>
         <div style={{ marginTop: 'auto' }}>
           <div className="field"><label style={{ color: '#aab2c0' }}>Mobile number</label><input defaultValue="+91 98••• ••112" style={{ background: '#1f232b', color: '#fff', borderColor: '#2f3542', fontSize: 15, padding: 12 }} /></div>
           <button className="btn btn-primary" style={{ width: '100%', marginTop: 12, padding: 12, fontSize: 14 }}>Send OTP</button>

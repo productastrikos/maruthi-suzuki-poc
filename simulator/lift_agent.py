@@ -58,8 +58,8 @@ class LiftAgent:
         self.outage_until = None
         self.next_outage = t0 + self.r.uniform(200, 520)
         self.buffer = []
-        self.no_pressure = self.id in ("GF-L01", "FF-L06")   # transmitter not commissioned
-        self.right_height_fault = self.id == "GF-L02"        # right ultrasonic out of range
+        self.no_pressure = self.id in ("FF-L06",)            # transmitter not commissioned
+        self.right_height_fault = self.id == "FF-L02"        # right ultrasonic out of range
         self.right_lock_misaligned = self.id == "GF-L08"     # right proximity switch never sees the pawl
         self.modbus_flaky = self.id == "GF-L07"              # RS485 timeouts on the energy meter
         self.clock_offset = 118.0 if self.id == "FF-L03" else 0.0   # gateway RTC drifting, NTP failing

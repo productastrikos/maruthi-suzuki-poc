@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { KpiCard } from '../components'
-import { complianceColor, DEALERS, REGIONS, ROS, RO_BY_ID, summarise, WORKSHOPS, type Region } from '../data/network'
+import { complianceColor, DEALERS, PILOT_DEALER_ID, REGIONS, ROS, RO_BY_ID, summarise, WORKSHOPS, type Region } from '../data/network'
 import GeoMap from '../geo/GeoMap'
 import { IActivity, IAlert, IGauge, ILift, IWrench, IGrid } from '../icons'
 import { num } from '../format'
@@ -20,7 +20,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
   const rows = useMemo(() => WORKSHOPS.filter((w) =>
     (!region || w.region === region) && (!ro || w.ro === ro) && (!dealer || w.dealerId === dealer) &&
     (!band || (band === 'good' ? w.compliance >= 90 : band === 'watch' ? w.compliance >= 75 && w.compliance < 90 : w.compliance < 75)) &&
-    (!iot || w.iot === 'live')), [region, ro, dealer, band, iot])
+    (!iot || w.iot === 'pilot')), [region, ro, dealer, band, iot])
   const s = summarise(rows)
   const roOptions = ROS.filter((r) => !region || r.region === region)
   const dealerOptions = DEALERS.filter((d) => (!region || d.region === region) && (!ro || d.ro === ro))
@@ -36,7 +36,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
     (acc[w.dealerId] ||= []).push(w)
     return acc
   }, {})).map((ws) => ({ d: DEALERS.find((x) => x.id === ws[0].dealerId)!, ws, ...summarise(ws) }))
-    .sort((a, b) => (a.d.id === 'KAL' ? -1 : b.d.id === 'KAL' ? 1 : a.compliance - b.compliance))
+    .sort((a, b) => (a.d.id === PILOT_DEALER_ID ? -1 : b.d.id === PILOT_DEALER_ID ? 1 : a.compliance - b.compliance))
 
   const title = dealer ? `${DEALERS.find((d) => d.id === dealer)?.name}` : region ? `${region} Region` : 'All India'
   const reset = () => { if (!lockedRegion) setRegion(''); setRo(''); setDealer(''); setBand(''); setIot('') }
@@ -64,8 +64,8 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
               <option value="">All dealers</option>{dealerOptions.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.city}</option>)}</select></div>
           <div className="field"><label>Maintenance compliance</label>
             <select value={band} onChange={(e) => setBand(e.target.value)}>{BANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>
-          <div className="field"><label>IoT lift monitoring</label>
-            <select value={iot} onChange={(e) => setIot(e.target.value)}><option value="">All workshops</option><option value="live">IoT pilot only</option></select></div>
+          <div className="field"><label>Pilot</label>
+            <select value={iot} onChange={(e) => setIot(e.target.value)}><option value="">All workshops</option><option value="pilot">Pilot workshop only</option></select></div>
           <button className="btn" onClick={reset} style={{ marginLeft: 'auto' }}>Reset filters</button>
         </div>
       </div>
@@ -81,18 +81,18 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
         <KpiCard icon={<IGauge />} title="Equipment Availability" value={s.availability} unit="%"
           subs={[{ lbl: 'Under repair', val: s.underRepair }]} status={{ text: 'TODAY', tone: 'muted' }} />
         <KpiCard icon={<IAlert />} title="Overdue Maintenance" value={num(s.overdue)}
-          subs={[{ lbl: 'Due in 7 days', val: num(s.dueSoon) }]} status={s.overdue ? { text: 'ACTION NEEDED', tone: 'bad' } : { text: 'NONE', tone: 'good' }} />
+          subs={[{ lbl: 'Due in 7 days', val: num(s.dueSoon) }]} status={s.overdue ? { text: 'FOLLOW UP', tone: 'warn' } : { text: 'NONE', tone: 'good' }} />
         <KpiCard icon={<IWrench />} title="Under Repair" value={num(s.underRepair)}
-          subs={[{ lbl: 'Workshops affected', val: rows.filter((w) => w.underRepair).length }]} status={{ text: 'EQUIPMENT DOWN', tone: s.underRepair ? 'warn' : 'good' }} />
+          subs={[{ lbl: 'Workshops affected', val: rows.filter((w) => w.underRepair).length }]} status={s.underRepair ? { text: 'BEING REPAIRED', tone: 'muted' } : { text: 'NONE', tone: 'good' }} />
       </div>
 
       <div className="grid row-main">
         <div className="card">
           <div className="card-head" style={{ paddingBottom: 10 }}>
-            <div><div className="card-title">India map · dealer workshops</div><div className="card-sub">Marker colour = maintenance compliance · size = equipment count · blue ring = IoT lift pilot</div></div>
+            <div><div className="card-title">India map · dealer workshops</div><div className="card-sub">Marker colour = maintenance compliance · size = equipment count · blue ring = pilot workshop</div></div>
             <div className="map-legend">
               <span><i style={{ background: '#17a05d' }} />≥ 90%</span><span><i style={{ background: '#e08a00' }} />75–89%</span>
-              <span><i style={{ background: '#e0453a' }} />&lt; 75%</span><span><i style={{ background: '#fff', border: '3px solid #3b6fe0' }} />IoT pilot</span>
+              <span><i style={{ background: '#e0453a' }} />&lt; 75%</span><span><i style={{ background: '#fff', border: '3px solid #3b6fe0' }} />Pilot workshop</span>
             </div>
           </div>
           <GeoMap workshops={rows} height={560} focusKey={`${region}|${ro}|${dealer}|${band}|${iot}`} />
@@ -131,7 +131,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
         <div className="card-head"><div><div className="card-title">Dealers in selection</div><div className="card-sub">Click a dealer to open its view</div></div></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
-            <thead><tr><th>Dealer</th><th>Region / RO</th><th className="num">Workshops</th><th className="num">Equipment</th><th className="num">Two-post lifts</th><th>Compliance</th><th className="num">Availability</th><th className="num">Overdue</th><th className="num">Under repair</th><th>IoT</th></tr></thead>
+            <thead><tr><th>Dealer</th><th>Region / RO</th><th className="num">Workshops</th><th className="num">Equipment</th><th className="num">Two-post lifts</th><th>Compliance</th><th className="num">Availability</th><th className="num">Overdue</th><th className="num">Under repair</th><th>Pilot</th></tr></thead>
             <tbody>
               {dealerRows.slice(0, 14).map((r) => (
                 <tr key={r.d.id} className="click" onClick={() => { window.location.hash = `#/dealer/${r.d.id}` }}>
@@ -142,7 +142,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
                     <span className="bar-track" style={{ flex: 1 }}><i style={{ width: `${r.compliance}%`, background: complianceColor(r.compliance) }} /></span>
                     <b style={{ color: complianceColor(r.compliance) }}>{r.compliance}%</b></div></td>
                   <td className="num">{r.availability}%</td><td className="num">{r.overdue}</td><td className="num">{r.underRepair}</td>
-                  <td>{r.ws.some((w) => w.iot === 'live') ? <span className="badge b-blue">PILOT LIVE</span> : <span className="tone-muted">—</span>}</td>
+                  <td>{r.ws.some((w) => w.iot === 'pilot') ? <span className="badge b-blue">PILOT</span> : <span className="tone-muted">—</span>}</td>
                 </tr>
               ))}
             </tbody>

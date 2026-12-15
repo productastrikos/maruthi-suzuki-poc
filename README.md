@@ -2,8 +2,12 @@
 
 This demo has two parts:
 
-1. **Two-post lift monitoring (IoT).** It covers 18 lifts: 8 on the ground floor (GF-L01 to GF-L08) and 10 on the first floor (FF-L01 to FF-L10).
-2. **Breakdown ticketing, AMC and vendor SLA (software only).** It covers the lifts plus 5 workshop machines: the wheel aligner, wheel balancer, screw compressor, AC service station and exhaust gas analyser.
+1. **Workshop maintenance (software only).** Equipment register, service dues, reminders, breakdown tickets, AMC and
+   vendor SLA, service completion with documents, and the technician tablet app. It covers the workshop machinery
+   only (no office or utility equipment): 2 electro-mechanical (screw-drive) two-post lifts, GF-L01 and GF-L02, and
+   8 workshop machines.
+2. **Two-post lift monitoring (IoT) – proposed.** Sensor kit, gateways and lift analytics. The backend and gateway
+   simulator still run, but these screens are hidden in the dashboard (see below).
 
 ## Deploy on the server
 
@@ -35,51 +39,38 @@ current. To keep the existing data instead, run `.\start.ps1 --keep`.
 The gateway process only talks HTTP, so it can run on another machine by pointing `PLATFORM_URL`
 at the platform. A real gateway would use the same endpoints and payloads.
 
-## Built-in field conditions (the data is deliberately not perfect)
+## Demo data
 
-| Where | What you see |
+Kept deliberately calm so every figure can be explained: no overdue maintenance, no equipment down, one open
+breakdown (tyre changer, waiting for a seal kit ordered on a PO), two services due in the next days and one AMC
+renewal coming up. Lift history: four repairs on the two lifts over the last six months (drive belt, contactor,
+arm lock, limit switch).
+
+## Workshop maintenance
+
+Dealer onboarding and email / WhatsApp delivery of reminders are tagged **Proposed**. IoT sensor monitoring (the lift
+drill-down, lift sensor alerts and the Sensors & APIs page) is hidden.
+
+| Page | What it does |
 |---|---|
-| FF-L09 | Gateway offline since mid-afternoon: "No data", an auto ticket assigned to the electrician, and a response SLA breach escalated. |
-| FF-L10 | Weak 4G (about −90 dBm). The link drops for 1–3 minutes and the gateway uploads its buffer on reconnect, so the lift shows "Delayed". |
-| GF-L02 | Right column height sensor below 3.8 mA (sensor fault). The platform carries on using the left column only. |
-| GF-L08 | Right lock proximity switch misaligned. Lock engagement is confirmed from hydraulic pressure instead. |
-| GF-L07 | Modbus timeouts on the energy meter (about 7% of polls missing). |
-| FF-L03 | Gateway clock is 2 minutes fast because NTP is not syncing. Platform time is used instead. |
-| FF-L04 | Oil temperature probe is open circuit. |
-| GF-L01, FF-L06 | Pressure transmitter not yet commissioned (adapter on order). |
-| GF-L04 | 46 h data gap 5 weeks ago (gateway power adapter failed). |
+| **Equipment register** (`#/equipment`) | Every machine in the workshop (10 items: 2 two-post lifts, 8 workshop machines). **Register equipment** opens a wizard (type → details → maintenance plan) and generates a QR tag. **Edit** updates an existing item; **Remove** retires it (history is kept). |
+| **Service dues & planning** (`#/planning`) | Planned tasks per equipment with next due date, schedule and calendar views, add / edit / reschedule, and the AMC and calibration renewal tracker. |
+| **Alerts & reminders** (`#/alerts`) | Service-due reminders (N days before, then overdue notice, then escalation after 7 days), 90/60/30-day contract reminders and open breakdowns. |
+| **Service completion** (`#/service`) | **Mark done** on a due task, or **Resolve** a breakdown ticket. Documents (invoice, delivery challan, PO, service report, photo; PDF, PNG, JPG, WebP, up to 6 MB) can be attached but are optional. The **Documents** tab lists every document on file, including challans and POs uploaded from the tablet. |
 
-Overall: 17/18 gateways online, about 149/162 sensors reporting, and about 97.6% data completeness.
-
-## Lift stories
-
-- **FF-L07 down:** seal failure, with an early warning 12 days before it failed.
-- **GF-L03 down:** motor trip caused by R-phase under-voltage.
-- **GF-L05:** a live lock-not-engaged safety event about 3 minutes after start.
-- **FF-L02:** pump wear (energy per cycle +15%).
-- **GF-L06:** column gap trending up.
-
-## Workshop maintenance flow
-
-The workshop side of the dashboard follows one fixed five-step flow (sidebar and the bar at the top of each page):
-
-| Step | Page | What it does |
-|---|---|---|
-| 1 | **Register equipment** (`#/equipment`) | Every machine in the workshop (36 items: 18 two-post lifts, 18 other equipment). **Register equipment** opens a wizard (type → details → maintenance plan) and generates a QR tag. **Edit** updates an existing item; **Remove** retires it (history is kept). |
-| 2 | **Service dues & planning** (`#/planning`) | Planned tasks per equipment with next due date, schedule and calendar views, add / edit / reschedule, and the AMC and calibration renewal tracker. |
-| 3 | **Alerts & reminders** (`#/alerts`) | Service-due reminders (sent N days before, then overdue notice, then escalation after 7 days), 90/60/30-day contract reminders, open breakdowns, and the lift sensor alerts. |
-| 4 | **Service completion & proof** (`#/service`) | **Mark done** on a due task, or **Resolve** a breakdown ticket, needs a document: invoice, service report, photo or certificate (PDF, PNG, JPG, WebP, up to 6 MB). If a cost is entered, an invoice is required. The next due date moves forward, the dashboard counts update, and the document is stored with the record. |
-| 5 | **Equipment drill-down** (`#/`, `#/lift/GF-L01`) | Only the **two-post lift** opens into a drill-down (live IoT data, health, dues and service history with proof). Other equipment is listed and managed from the register and is not openable until it gets sensors. |
+The two-post lift drill-down, lift sensor alerts and Sensors & APIs page (IoT) are hidden for now. Build with
+`VITE_SHOW_IOT=1` to show them again. Switch role (HO, RO, dealer, workshop, technician) with **Signed in as** in the top bar.
 
 Also in the maintenance module:
 
-- **Breakdown Tickets:** priority, impact, assignee (in-house or vendor), response and fix SLA timers, escalation, activity log, contact vendor (WhatsApp, email, call, escalate), and status flow (assigned → on site → waiting for parts → resolved → closed). Resolving needs proof (see step 4).
-- **QR report** (`#/report/EQ-03`): a 3-tap mobile screen that raises a ticket and auto-assigns the AMC vendor.
-- **Vendors & SLA:** 6 dummy vendors plus the in-house team, with response and fix SLA scorecards over 180 days.
+- **Breakdown Tickets:** priority, impact, assignee (in-house or vendor), response and fix SLA timers, escalation, activity log, contact vendor, and status flow (assigned → on site → waiting for parts → resolved → closed).
+- **QR report** (`#/report/EQ-06`): a 3-tap mobile screen that raises a ticket and auto-assigns the AMC vendor.
+- **Vendors & SLA:** 3 dummy vendors plus the in-house team, with response and fix SLA scorecards over 180 days.
+- **Technician tablet app** (`#/tablet`): today's due work, equipment list, log maintenance, **upload documents** (delivery challans, purchase orders, invoices, by camera or file) and report a breakdown.
 
-Equipment you register, edits, planned tasks, completed services and their documents are **kept across the demo re-seeds**
+Equipment you register, edits, planned tasks, completed services and uploaded documents are **kept across the demo re-seeds**
 (restart or the daily reset). Documents are stored in `data/proofs/`. Only the generated demo history is reloaded.
-The first records shown (a few invoices and service reports) are labelled sample documents.
+The first records shown (a few invoices, a challan, a PO and service reports) are labelled sample documents.
 
 Checks for this flow (use a throw-away data folder, nothing in `data/` is touched):
 

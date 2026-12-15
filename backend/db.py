@@ -134,7 +134,8 @@ CREATE TABLE IF NOT EXISTS service_plans (
 );
 CREATE INDEX IF NOT EXISTS ix_plans_asset ON service_plans(asset_id);
 
--- Documents (invoices, service reports, photos, certificates) that prove a service was done
+-- Documents (invoices, delivery challans, purchase orders, service reports, photos, certificates).
+-- ref_kind: 'service' (a completed service), 'ticket' (a repair) or 'asset' (filed against an equipment, e.g. from the tablet)
 CREATE TABLE IF NOT EXISTS proofs (
     id TEXT PRIMARY KEY,
     ref_kind TEXT NOT NULL,
@@ -145,7 +146,10 @@ CREATE TABLE IF NOT EXISTS proofs (
     size INTEGER NOT NULL,
     path TEXT NOT NULL,
     uploaded_at REAL NOT NULL,
-    uploaded_by TEXT
+    uploaded_by TEXT,
+    ref_no TEXT,
+    note TEXT,
+    doc_date REAL
 );
 CREATE INDEX IF NOT EXISTS ix_proofs_ref ON proofs(ref_kind, ref_id);
 
@@ -185,12 +189,14 @@ class Database:
         self._migrate()
 
     def _migrate(self):
-        """Databases created before the service-planning module lack a few service_log columns."""
-        have = {r["name"] for r in self.q("PRAGMA table_info(service_log)")}
-        for col, ddl in (("uid", "TEXT"), ("plan_id", "TEXT"), ("done_by", "TEXT"), ("notes", "TEXT"),
-                         ("source", "TEXT DEFAULT 'seed'")):
-            if col not in have:
-                self.x(f"ALTER TABLE service_log ADD COLUMN {col} {ddl}")
+        """Databases created by older versions lack a few columns."""
+        for table, cols in (("service_log", (("uid", "TEXT"), ("plan_id", "TEXT"), ("done_by", "TEXT"), ("notes", "TEXT"),
+                                             ("source", "TEXT DEFAULT 'seed'"))),
+                            ("proofs", (("ref_no", "TEXT"), ("note", "TEXT"), ("doc_date", "REAL")))):
+            have = {r["name"] for r in self.q(f"PRAGMA table_info({table})")}
+            for col, ddl in cols:
+                if col not in have:
+                    self.x(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
     def q(self, sql, params=()):
         with self.lock:

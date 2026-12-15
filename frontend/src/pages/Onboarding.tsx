@@ -1,15 +1,16 @@
-import { WORKSHOPS } from '../data/network'
+import { PILOT_DEALER_ID, PILOT_DEALER_NAME, WORKSHOPS } from '../data/network'
 import GeoMap from '../geo/GeoMap'
 
 const STEPS = ['Dealer details', 'Verify admin', 'Add workshops', 'Invite users', 'Submit for approval']
 
-const KAL = WORKSHOPS.filter((w) => w.dealerId === 'KAL')
+const OUTLETS = WORKSHOPS.filter((w) => w.dealerId === PILOT_DEALER_ID)
+const short = (name: string) => name.replace(`${PILOT_DEALER_NAME} – `, '')
 
 const USERS = [
   { name: 'Dealer admin', role: 'Parent dealer admin', ws: 'All workshops', mobile: '+91 98••• ••112', status: 'Active' },
-  { name: 'Service manager', role: 'Workshop manager', ws: 'Chilkanagar', mobile: '+91 99••• ••540', status: 'Active' },
-  { name: 'Maintenance lead', role: 'Technician (tablet)', ws: 'Chilkanagar', mobile: '+91 97••• ••208', status: 'Active' },
-  { name: 'Technician 2', role: 'Technician (tablet)', ws: 'Chilkanagar', mobile: '+91 96••• ••871', status: 'Invited' },
+  { name: 'Service manager', role: 'Workshop manager', ws: 'Hennur', mobile: '+91 99••• ••540', status: 'Active' },
+  { name: 'Maintenance lead', role: 'Technician (tablet)', ws: 'Hennur', mobile: '+91 97••• ••208', status: 'Active' },
+  { name: 'Technician 2', role: 'Technician (tablet)', ws: 'Hennur', mobile: '+91 96••• ••871', status: 'Invited' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Hebbal', mobile: '+91 98••• ••336', status: 'Invited' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Whitefield', mobile: '+91 90••• ••724', status: 'Invited' },
 ]
@@ -54,7 +55,7 @@ export default function Onboarding({ step }: { step: number }) {
             {step === 1 && (
               <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                 <F label="MSIL dealer code" value="MSIL-DLR-KA-0417" hint="Issued by MSIL – validated against the dealer master" />
-                <F label="Dealer (trade) name" value="Kalyani Motors" />
+                <F label="Dealer (trade) name" value={PILOT_DEALER_NAME} />
                 <F label="Registered legal name" value="As per GST registration" />
                 <F label="GSTIN" value="29AAxxxxxxxx1Z5" />
                 <F label="Region (from dealer code)" value="South" />
@@ -83,9 +84,9 @@ export default function Onboarding({ step }: { step: number }) {
               <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 14 }}>
                 <div>
                   <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                    <F label="Workshop name" value="Chilkanagar" />
+                    <F label="Workshop name" value="Hennur" />
                     <F label="MSIL workshop code" value="KA-BLR-410" />
-                    <F label="Address" value="Chilkanagar, Bengaluru 560xxx" wide />
+                    <F label="Address" value="Hennur, Bengaluru 560xxx" wide />
                     <F label="Service bays" value="22" />
                     <F label="Two-post lifts" value="10" />
                     <F label="Location (from map pin)" value="13.0150, 77.6600" wide />
@@ -93,17 +94,17 @@ export default function Onboarding({ step }: { step: number }) {
                   <button className="btn btn-primary" style={{ marginTop: 12 }}>+ Add workshop</button>
                 </div>
                 <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
-                  <GeoMap workshops={KAL} height={300} focusKey="onboard" />
+                  <GeoMap workshops={OUTLETS} height={300} focusKey="onboard" />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <div className="card-title" style={{ margin: '6px 0 8px' }}>Workshops added ({KAL.length})</div>
+                  <div className="card-title" style={{ margin: '6px 0 8px' }}>Workshops added ({OUTLETS.length})</div>
                   <table className="t">
                     <thead><tr><th>Workshop</th><th>Code</th><th>City</th><th className="num">Lifts</th><th>Status</th></tr></thead>
-                    <tbody>{KAL.slice(0, 6).map((w) => (
-                      <tr key={w.id}><td><b>{w.name.replace('Kalyani Motors – ', '')}</b></td><td className="mono">{w.code}</td><td>{w.city}</td><td className="num">{w.lifts}</td>
+                    <tbody>{OUTLETS.slice(0, 6).map((w) => (
+                      <tr key={w.id}><td><b>{short(w.name)}</b></td><td className="mono">{w.code}</td><td>{w.city}</td><td className="num">{w.lifts}</td>
                         <td><span className="badge b-green">ADDED</span></td></tr>))}</tbody>
                   </table>
-                  <div className="card-sub" style={{ marginTop: 6 }}>+ {KAL.length - 6} more · bulk upload from Excel also supported</div>
+                  <div className="card-sub" style={{ marginTop: 6 }}>+ {OUTLETS.length - 6} more · bulk upload from Excel also supported</div>
                 </div>
               </div>
             )}
@@ -112,7 +113,7 @@ export default function Onboarding({ step }: { step: number }) {
                 <div className="grid" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr auto', gap: 12, alignItems: 'end' }}>
                   <F label="Name" value="Technician 2" />
                   <div className="field"><label>Role</label><select defaultValue="tech"><option value="admin">Parent dealer admin</option><option value="wm">Workshop manager</option><option value="tech">Technician (tablet)</option></select></div>
-                  <div className="field"><label>Workshop</label><select defaultValue="Chilkanagar">{KAL.map((w) => <option key={w.id}>{w.name.replace('Kalyani Motors – ', '')}</option>)}</select></div>
+                  <div className="field"><label>Workshop</label><select defaultValue="Hennur">{OUTLETS.map((w) => <option key={w.id}>{short(w.name)}</option>)}</select></div>
                   <F label="Mobile" value="+91 96••• ••871" />
                   <button className="btn btn-primary">Send invite</button>
                 </div>
@@ -129,16 +130,16 @@ export default function Onboarding({ step }: { step: number }) {
                 <div className="card" style={{ padding: 16 }}>
                   <div className="card-title">Summary</div>
                   <div className="kv" style={{ padding: '10px 0 0' }}>
-                    <span className="k">Dealer</span><span>Kalyani Motors · MSIL-DLR-KA-0417</span>
+                    <span className="k">Dealer</span><span>{PILOT_DEALER_NAME} · MSIL-DLR-KA-0417</span>
                     <span className="k">Region / RO</span><span>South · RO Bengaluru</span>
-                    <span className="k">Workshops</span><span>{KAL.length}</span>
+                    <span className="k">Workshops</span><span>{OUTLETS.length}</span>
                     <span className="k">Users invited</span><span>{USERS.length}</span>
-                    <span className="k">Equipment master</span><span>MSIL default list (20 categories) applied to every workshop</span>
+                    <span className="k">Equipment master</span><span>MSIL default list applied to every workshop</span>
                   </div>
                 </div>
                 <div className="card" style={{ padding: 16, borderColor: '#f3d49b', background: '#fffaf0' }}>
                   <div className="card-title">Waiting for RO approval</div>
-                  <div className="card-sub" style={{ marginTop: 4 }}>RO Bengaluru checks the dealer code and workshop list. On approval, workshops go live and invited users can sign in.</div>
+                  <div className="card-sub" style={{ marginTop: 4 }}>RO Bengaluru checks the dealer code and workshop list. On approval, the workshops are activated and invited users can sign in.</div>
                   <div className="timeline" style={{ padding: '10px 0 0' }}>
                     {[['Submitted by dealer admin', 'k-opened'], ['RO Bengaluru reviewing', 'k-in_progress'], ['Workshops activated', ''], ['Technicians register equipment on tablets', '']].map(([t, k]) => (
                       <div className="tl-item" key={t}><span className={`tl-dot ${k}`} /><div className="tl-text">{t}</div></div>))}
@@ -160,7 +161,7 @@ export default function Onboarding({ step }: { step: number }) {
               ['MSIL HO maintains the dealer master and the default equipment list', 'k-assigned'],
               ['Parent dealer registers with its MSIL dealer code and verifies by OTP', 'k-assigned'],
               ['Dealer adds its workshops (pin on map) and invites workshop managers and technicians', 'k-assigned'],
-              ['Regional office approves – workshops go live', 'k-in_progress'],
+              ['Regional office approves – workshops are activated', 'k-in_progress'],
               ['Technicians register each machine on the tablet and pick the exact type (for example the two-post lift type)', ''],
               ['Maintenance schedules, reminders and dashboards start automatically', ''],
             ].map(([t, k], i) => (

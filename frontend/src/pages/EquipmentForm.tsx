@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import { getJSON, patchJSON, postJSON, type Any } from '../api'
 import { CATEGORIES, EVERY_DAYS, FREQUENCIES, GROUPS, remindFor, type Category } from '../data/master'
 import { notifyChanged } from '../flow'
+import { CatIcon, ICheckCircle } from '../icons'
 import { Modal } from '../maint'
 import { isoToTs, todayISO, tsToIso } from '../serviceUi'
 
@@ -111,7 +112,7 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
         footer={<><button className="btn" onClick={() => { setCreated(null); setCat(null); setStep(1); setF(emptyForm()); setPlan([]) }}>Register another</button>
           <button className="btn btn-primary" onClick={onClose}>Done</button></>}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 40 }}>✅</div>
+          <div className="tone-good"><ICheckCircle size={44} /></div>
           <div style={{ fontWeight: 700, fontSize: 15 }}>Added to the equipment register</div>
           <div className="card-sub" style={{ marginTop: 4 }}>{created.plan.count} planned task{created.plan.count === 1 ? '' : 's'} created: reminders will start before the first due date.</div>
         </div>
@@ -141,16 +142,15 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
           <div className="tiles-pick">
             {CATEGORIES.filter((c) => c.group === g).map((c) => (
               <button type="button" key={c.id} className={`tile-pick ${cat?.id === c.id ? 'on' : ''}`} onClick={() => pick(c)}>
-                <span style={{ fontSize: 22 }}>{c.icon}</span><b>{c.name}</b>
-                {c.iot && <span className="badge b-blue">IOT KIT AVAILABLE</span>}
+                <span className="tile-ico"><CatIcon id={c.id} size={20} /></span><b>{c.name}</b>
+
               </button>))}
           </div>
         </div>
       ))}
       {step === 2 && cat && (
         <>
-          <div className="hint"><b>{cat.icon} {cat.name}</b> · {cat.group}</div>
-          {cat.iot && <div className="advisory" style={{ margin: 0 }}><span className="tag">IOT</span>A two-post lift registered here is tracked for service dues straight away. Live monitoring and the drill-down start once a gateway and sensor kit are commissioned on it.</div>}
+          <div className="hint" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><CatIcon id={cat.id} size={15} /><b>{cat.name}</b> · {cat.group}</div>
           <Fields f={f} set={set} tagHint="Auto-generated if left empty" />
           {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
         </>
@@ -217,7 +217,7 @@ export function EditEquipmentModal({ item, onClose, onDone }: { item: Any; onClo
       </div>
       {tab === 'details' && (
         <>
-          {lift && <div className="hint">IoT-monitored lift: the name, bay and gateway are fixed by the sensor installation. Maintenance tasks for it are edited under <a href="#/planning">Service dues &amp; planning</a>.</div>}
+          {lift && <div className="hint">Two-post lift: the name and bay come from the workshop bay layout. Maintenance tasks for it are edited under <a href="#/planning">Service dues &amp; planning</a>.</div>}
           {!lift && (
             <div className="field"><label>Category</label>
               <select value={catId} onChange={(e) => setCatId(e.target.value)}>

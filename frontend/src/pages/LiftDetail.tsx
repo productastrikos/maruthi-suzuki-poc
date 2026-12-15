@@ -38,7 +38,7 @@ function RootCause({ t, onClosed }: { t: Any; onClosed: () => void }) {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <a className="btn" href={`#/ticket/${t.id}`}>Open ticket</a>
-          <button className="btn btn-primary" onClick={() => setResolving(true)}>Resolve with proof</button>
+          <button className="btn btn-primary" onClick={() => setResolving(true)}>Resolve</button>
         </div>
       </div>
       <div className="rc-grid">
@@ -119,7 +119,7 @@ export default function LiftDetail({ liftId }: { liftId: string }) {
       {L.data_state === 'offline' && (
         <div className="card" style={{ marginBottom: 14, borderColor: '#d3d9e3', background: '#f7f8fa', padding: '12px 16px' }}>
           <b>No data from this lift since {x.gateway.last_packet_ts ? dateTimeIST(x.gateway.last_packet_ts) : '–'}.</b>{' '}
-          <span className="tone-muted">Gateway {x.gateway.id} is not reporting – live readings are unavailable and lift cycles during the outage are not recorded.</span>
+          <span className="tone-muted">Gateway {x.gateway.id} is not reporting – readings are unavailable and lift cycles during the outage are not recorded.</span>
         </div>
       )}
       {L.data_state === 'delayed' && (
@@ -153,7 +153,7 @@ export default function LiftDetail({ liftId }: { liftId: string }) {
 
       <div className="grid row-charts" style={{ marginTop: 0, marginBottom: 14 }}>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Live · Height &amp; Motor Current</div><div className="card-sub">Last 10 minutes · column height sensors + energy meter CTs</div></div></div>
+          <div className="card-head"><div><div className="card-title">Height &amp; Motor Current</div><div className="card-sub">Last 10 minutes · column height sensors + energy meter CTs</div></div></div>
           <div style={{ height: 220, padding: '8px 8px 4px' }}>
             <ResponsiveContainer>
               <ComposedChart data={samples}>
@@ -169,7 +169,7 @@ export default function LiftDetail({ liftId }: { liftId: string }) {
           </div>
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Live · Hydraulic Pressure</div><div className="card-sub">Last 10 minutes · drops to ~5 bar once the load sits on the locks</div></div></div>
+          <div className="card-head"><div><div className="card-title">Hydraulic Pressure</div><div className="card-sub">Last 10 minutes · drops to ~5 bar once the load sits on the locks</div></div></div>
           <div style={{ height: 220, padding: '8px 8px 4px' }}>
             <ResponsiveContainer>
               <LineChart data={samples}>

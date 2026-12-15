@@ -58,6 +58,56 @@ export const ICalendar = ({ size = 16, color = 'currentColor' }: P) =>
   base(size, color, <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>)
 export const IPlus = ({ size = 16, color = 'currentColor' }: P) =>
   base(size, color, <path d="M12 5v14M5 12h14" />)
+export const IHome = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></>)
+export const IFile = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></>)
+export const IImage = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-5-5L5 21" /></>)
+export const IUpload = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5M12 3v12" /></>)
+export const ICamera = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></>)
+export const ICheck = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <path d="M20 6 9 17l-5-5" />)
+export const ICheckCircle = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><circle cx="12" cy="12" r="9.5" /><path d="m8 12.5 2.8 2.8L16.5 9.5" /></>)
+export const IClipboard = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><rect x="5" y="4" width="14" height="18" rx="2" /><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 12l2 2 4-4M9 18h6" /></>)
+export const ITablet = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M18 12h.01" /></>)
+export const IPaperclip = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />)
+export const IX = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <path d="M18 6 6 18M6 6l12 12" />)
+
+/** Line icon per equipment category (replaces emoji in the register and the tablet app). */
+export function CatIcon({ id, size = 18, color = 'currentColor' }: { id?: string | null; size?: number; color?: string }) {
+  switch (id) {
+    case 'lift-2p': return <ILift size={size} color={color} />
+    case 'lift-4p': return base(size, color, <><path d="M4 21V5M20 21V5M8 21V9M16 21V9" /><path d="M2 13h20" /><path d="M3 21h18" /></>)
+    case 'lift-sc': return base(size, color, <><path d="M3 7h18M3 21h18M5 7l14 14M19 7 5 21" /></>)
+    case 'comp': return base(size, color, <><rect x="2" y="10" width="15" height="9" rx="4.5" /><circle cx="19" cy="6" r="3" /><path d="M19 6l1.2-1.2M19 9v1M6 19v2M13 19v2" /></>)
+    case 'gas': return base(size, color, <><rect x="3" y="4" width="13" height="12" rx="2" /><path d="M6 8h7M6 12h4M16 10h3a2 2 0 0 1 2 2v8M9 16v4" /></>)
+    case 'align': return base(size, color, <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3" /><path d="M12 1v5M12 18v5M1 12h5M18 12h5" /></>)
+    case 'balance': return base(size, color, <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /><rect x="10.5" y="3" width="3" height="3" rx="0.5" /></>)
+    case 'tyre': return base(size, color, <><circle cx="12" cy="12" r="9.5" /><circle cx="12" cy="12" r="5" /><path d="M12 2.5v4.5M12 17v4.5M2.5 12H7M17 12h4.5" /></>)
+    case 'n2': return base(size, color, <><rect x="7" y="6" width="10" height="16" rx="4" /><path d="M10 6V3h4v3M10 3H8M12 12v4" /></>)
+    case 'acm': return base(size, color, <path d="M12 2v20M4.9 4.9l14.2 14.2M2 12h20M4.9 19.1 19.1 4.9" />)
+    case 'batt': return base(size, color, <><rect x="2" y="7" width="18" height="12" rx="2" /><path d="M22 11v4M6 7V5h3v2M13 7V5h3v2M6 13h3M13 13h4M15 11v4" /></>)
+    case 'wrench': return <IWrench size={size} color={color} />
+    case 'oil': return base(size, color, <><path d="M3 10h12l4-3h2v3l-4 3v6H5a2 2 0 0 1-2-2z" /><path d="M7 10V7h4v3M21 15c0 1.2-.8 2-1.5 2s-1.5-.8-1.5-2 1.5-3 1.5-3 1.5 1.8 1.5 3" /></>)
+    case 'booth': return base(size, color, <><path d="M4 21V9l8-6 8 6v12" /><path d="M8 21v-8h8v8" /></>)
+    case 'mixer': return base(size, color, <><path d="M5 8h14l-1.5 13h-11z" /><path d="M5 8l2-5h10l2 5M12 3v13" /></>)
+    case 'dg': return base(size, color, <><rect x="2" y="7" width="20" height="13" rx="2" /><path d="m13 10-3 4h4l-3 4M6 7V4h4v3" /></>)
+    case 'ups': return base(size, color, <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="m13 6-3 4h4l-3 4M9 18h6" /></>)
+    case 'hvac': return base(size, color, <><rect x="2" y="4" width="20" height="9" rx="2" /><path d="M6 9h12M7 17c0 1.5-1 2-1 3M12 17v4M17 17c0 1.5 1 2 1 3" /></>)
+    case 'earth': return base(size, color, <path d="M12 2v10M5 12h14M7.5 16h9M10 20h4" />)
+    case 'pump': return base(size, color, <><circle cx="10" cy="13" r="6" /><path d="M16 13h6M10 7V3h6M10 13l3-3" /></>)
+    case 'etp': return base(size, color, <><path d="M3 14c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 3-2" /><path d="M3 19c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 3-2" /><path d="M12 3s-4 4.5-4 7a4 4 0 0 0 8 0c0-2.5-4-7-4-7" /></>)
+    default: return <IGrid size={size} color={color} />
+  }
+}
 
 export const AstrikosMark = ({ size = 24 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32"><path d="M4 28 16 4l12 24h-6.6L16 16.8 10.6 28z" fill="#1D1D1B" /></svg>

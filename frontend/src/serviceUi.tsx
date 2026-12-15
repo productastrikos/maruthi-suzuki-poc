@@ -3,6 +3,7 @@ import { getJSON, postJSON, usePoll, type Any } from './api'
 import { apiUrl } from './config'
 import { dateYIST, inr } from './format'
 import { notifyChanged } from './flow'
+import { ICheckCircle, IFile, IImage, IX } from './icons'
 import { Modal } from './maint'
 
 // ------------------------------------------------------------------ due / state badges
@@ -17,31 +18,27 @@ export const todayISO = () => new Date(Date.now() + 19800_000).toISOString().sli
 export const isoToTs = (iso: string) => Date.parse(`${iso}T12:00:00+05:30`) / 1000
 export const tsToIso = (ts: number) => new Date(ts * 1000 + 19800_000).toISOString().slice(0, 10)
 
-// ------------------------------------------------------------------ proof documents
+// ------------------------------------------------------------------ documents (optional: invoices, challans, POs, reports, photos)
 export interface ProofFile { kind: string; filename: string; mime: string; data: string; size: number }
 
-export const PROOF_KINDS: [string, string][] = [['invoice', 'Invoice'], ['service_report', 'Service report'], ['photo', 'Photo'],
-  ['certificate', 'Certificate'], ['other', 'Other']]
+export const PROOF_KINDS: [string, string][] = [['invoice', 'Invoice'], ['challan', 'Delivery challan'], ['po', 'Purchase order'],
+  ['service_report', 'Service report'], ['photo', 'Photo'], ['certificate', 'Certificate'], ['other', 'Other']]
 export const KIND_LABEL = Object.fromEntries(PROOF_KINDS) as Record<string, string>
-const KIND_ICON: Record<string, string> = { invoice: '🧾', service_report: '📄', photo: '📷', certificate: '🏅', other: '📎' }
-const MAX_FILE = 6 * 1024 * 1024
-const MAX_FILES = 5
-const ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp'
+export const MAX_FILE = 6 * 1024 * 1024
+export const MAX_FILES = 5
+export const ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp'
 
-const readB64 = (f: File) => new Promise<string>((res, rej) => {
+/** File-type icon for a document (line icon, no emoji). */
+export function DocIcon({ mime, size = 15 }: { mime?: string; size?: number }) {
+  return mime?.startsWith('image/') ? <IImage size={size} /> : <IFile size={size} />
+}
+
+export const readB64 = (f: File) => new Promise<string>((res, rej) => {
   const r = new FileReader()
   r.onload = () => res(String(r.result).split(',')[1] || '')
   r.onerror = () => rej(r.error)
   r.readAsDataURL(f)
 })
-
-/** Why the documents are not enough yet (null = fine). Mirrors the platform's rule so the user sees it before saving. */
-export function proofProblem(files: ProofFile[], cost: number, existingKinds: string[] = []): string | null {
-  if (!files.length && !existingKinds.length) return 'Attach proof of the service: an invoice, service report or photo.'
-  if (cost > 0 && ![...existingKinds, ...files.map((f) => f.kind)].includes('invoice'))
-    return `Attach the invoice for the ${inr(cost)} spent (set the document type to Invoice).`
-  return null
-}
 
 export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; setFiles: (f: ProofFile[]) => void; cost: number }) {
   const input = useRef<HTMLInputElement>(null)
@@ -59,20 +56,19 @@ export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; set
     }
     setFiles(next)
   }
-  const problem = proofProblem(files, cost)
   return (
     <div className="field">
-      <label>Proof of service · invoice, service report or photo</label>
+      <label>Documents (optional) · invoice, challan, PO, service report or photo</label>
       <div className={`dropzone ${over ? 'over' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}>
-        <button type="button" className="btn btn-sm" onClick={() => input.current?.click()}>＋ Add documents</button>
+        <button type="button" className="btn btn-sm" onClick={() => input.current?.click()}>Add documents</button>
         <span className="hint">or drop files here · PDF, PNG, JPG, WebP · up to 6 MB each</span>
         <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = '' }} />
       </div>
       {files.map((f, i) => (
         <div className="proof-row" key={i}>
-          <span style={{ fontSize: 17 }}>{KIND_ICON[f.kind]}</span>
+          <span className="doc-ico"><DocIcon mime={f.mime} size={16} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.filename}</div>
             <div className="card-sub">{(f.size / 1024).toFixed(0)} KB</div>
@@ -80,10 +76,10 @@ export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; set
           <select value={f.kind} onChange={(e) => setFiles(files.map((x, j) => (j === i ? { ...x, kind: e.target.value } : x)))}>
             {PROOF_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <button type="button" className="btn btn-sm" aria-label={`Remove ${f.filename}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>✕</button>
+          <button type="button" className="btn btn-sm" aria-label={`Remove ${f.filename}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><IX size={13} /></button>
         </div>
       ))}
-      {(err || problem) && <div className={`hint ${err ? 'tone-bad' : 'tone-warn'}`} style={{ marginTop: 6, fontWeight: 600 }}>{err || problem}</div>}
+      {err && <div className="hint tone-bad" style={{ marginTop: 6, fontWeight: 600 }}>{err}</div>}
     </div>
   )
 }
@@ -94,15 +90,15 @@ export function ProofChips({ proofs }: { proofs: Any[] }) {
     <span className="proof-chips">
       {proofs.map((p) => (
         <a key={p.id} className="proof-chip" href={apiUrl(p.url)} target="_blank" rel="noreferrer" title={`${p.filename} · uploaded by ${p.uploaded_by || '–'}`}>
-          {p.mime.startsWith('image/') ? <img src={apiUrl(p.url)} alt="" /> : <span>{KIND_ICON[p.kind]}</span>}
-          {KIND_LABEL[p.kind] || 'Document'}
+          {p.mime.startsWith('image/') ? <img src={apiUrl(p.url)} alt="" /> : <span><DocIcon mime={p.mime} size={14} /></span>}
+          {KIND_LABEL[p.kind] || 'Document'}{p.ref_no ? ` · ${p.ref_no}` : ''}
         </a>
       ))}
     </span>
   )
 }
 
-// ------------------------------------------------------------------ complete a planned / unplanned service (flow step 4)
+// ------------------------------------------------------------------ complete a planned / unplanned service
 export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   asset: { id: string; name: string }; plan?: Any | null; plans?: Any[]; onClose: () => void; onDone: (r: Any) => void
 }) {
@@ -122,8 +118,7 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   const [result, setResult] = useState<Any>(null)
   useEffect(() => { getJSON('/api/v1/assignees').then(setWho).catch(() => setWho([])) }, [])
   const amount = Number(cost) || 0
-  const problem = proofProblem(files, amount)
-  const missing = !summary.trim() || (by === 'other' && !otherName.trim()) || !!problem
+  const missing = !summary.trim() || (by === 'other' && !otherName.trim())
 
   const submit = async () => {
     setBusy(true); setErr('')
@@ -143,10 +138,10 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
     return (
       <Modal title="Service recorded" sub={asset.name} onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
         <div style={{ textAlign: 'center', padding: '10px 0' }}>
-          <div style={{ fontSize: 40 }}>✅</div>
+          <div className="tone-good"><ICheckCircle size={44} /></div>
           <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>Dashboard updated</div>
           {result.plan && <div className="card-sub" style={{ marginTop: 6, fontSize: 12.5 }}>Next “{result.plan.task}” is due <b>{dateYIST(result.plan.due)}</b> ({result.plan.every_label.toLowerCase()}).</div>}
-          <div style={{ marginTop: 10 }}><ProofChips proofs={result.record?.proofs ?? []} /></div>
+          {result.record?.proofs?.length > 0 && <div style={{ marginTop: 10 }}><ProofChips proofs={result.record.proofs} /></div>}
           <a href="#/service" className="btn btn-sm" style={{ display: 'inline-block', marginTop: 12 }} onClick={onClose}>View in service records</a>
         </div>
       </Modal>
@@ -155,7 +150,7 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   return (
     <Modal title="Mark service done" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || missing} onClick={submit}>{busy ? 'Saving…' : 'Save with proof'}</button></>}>
+        <button className="btn btn-primary" disabled={busy || missing} onClick={submit}>{busy ? 'Saving…' : 'Save'}</button></>}>
       {plans && (
         <div className="field"><label>Which planned task?</label>
           <select value={planId} onChange={(e) => { setPlanId(e.target.value); const p = options.find((x) => x.id === e.target.value); setSummary(p?.task ?? ''); if (p?.vendor_id) setBy(p.vendor_id) }}>
@@ -185,15 +180,13 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   )
 }
 
-// ------------------------------------------------------------------ resolve a breakdown ticket with proof (flow step 4)
+// ------------------------------------------------------------------ resolve a breakdown ticket
 export function ResolveTicketModal({ ticket, onClose, onDone }: { ticket: Any; onClose: () => void; onDone: () => void }) {
   const [rc, setRc] = useState({ root_cause: '', action_taken: '', cost: '' })
   const [files, setFiles] = useState<ProofFile[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const amount = Number(rc.cost) || 0
-  const existing = (ticket.proofs || []).map((p: Any) => p.kind)
-  const problem = proofProblem(files, amount, existing)
   const submit = async () => {
     setBusy(true); setErr('')
     try {
@@ -208,12 +201,12 @@ export function ResolveTicketModal({ ticket, onClose, onDone }: { ticket: Any; o
   return (
     <Modal title="Repair done: mark resolved" sub={`${ticket.id} · ${ticket.title}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || !rc.action_taken.trim() || !!problem} onClick={submit}>{busy ? 'Saving…' : 'Resolve with proof'}</button></>}>
+        <button className="btn btn-primary" disabled={busy || !rc.action_taken.trim()} onClick={submit}>{busy ? 'Saving…' : 'Resolve'}</button></>}>
       <div className="field"><label>Root cause</label><textarea value={rc.root_cause} placeholder={ticket.root_cause || 'What failed and why'} onChange={(e) => setRc({ ...rc, root_cause: e.target.value })} /></div>
       <div className="field"><label>Action taken</label><textarea value={rc.action_taken} placeholder="Repair done, parts replaced, test result" onChange={(e) => setRc({ ...rc, action_taken: e.target.value })} /></div>
       <div className="field"><label>Repair cost (₹) · 0 if covered by AMC</label><input type="number" min="0" value={rc.cost} placeholder="0" onChange={(e) => setRc({ ...rc, cost: e.target.value })} /></div>
       <ProofPicker files={files} setFiles={setFiles} cost={amount} />
-      <div className="hint">The asset goes back to “running” and its alerts clear only once the repair is saved with proof.</div>
+      <div className="hint">The asset goes back to “running” and its alerts clear once the repair is resolved.</div>
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
     </Modal>
   )
@@ -250,14 +243,14 @@ export function ServicePanel({ assetId, assetName }: { assetId: string; assetNam
         </div>
       </div>
       <div className="card">
-        <div className="card-head"><div><div className="card-title">Service history &amp; proof</div><div className="card-sub">Latest completed services with their invoices and reports</div></div></div>
+        <div className="card-head"><div><div className="card-title">Service history</div><div className="card-sub">Latest completed services, with any invoices and reports attached</div></div></div>
         <div className="list" style={{ marginTop: 6 }}>
           {(recs.data || []).map((r) => (
             <div className="list-item" key={r.id}>
               <div className="li-main">
                 <div className="li-title">{r.kind} · {dateYIST(r.ts)}</div>
                 <div className="li-detail">{r.summary}</div>
-                <div className="li-meta"><span className="card-sub">{r.by}{r.cost ? ` · ${inr(r.cost)}` : ''}</span>{r.proofs.length ? <ProofChips proofs={r.proofs} /> : <span className="badge b-slate">NO DOCUMENT · LEGACY</span>}</div>
+                <div className="li-meta"><span className="card-sub">{r.by}{r.cost ? ` · ${inr(r.cost)}` : ''}</span>{r.proofs.length > 0 && <ProofChips proofs={r.proofs} />}</div>
               </div>
             </div>
           ))}

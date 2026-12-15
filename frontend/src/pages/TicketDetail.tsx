@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { postJSON, usePoll, type Any } from '../api'
+import { SHOW_IOT } from '../config'
 import { clock, dateIST, dateTimeIST, inr, num } from '../format'
 import { IBack, IMsg, ISpark } from '../icons'
 import { ContactVendor, Impact, Priority, SlaText, TicketStatus } from '../maint'
@@ -57,7 +58,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             </div>
             <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>{t.title}</div>
             <div className="card-sub" style={{ fontSize: 12.5 }}>
-              {t.asset.kind === 'lift' ? <a href={`#/lift/${t.asset_id}`}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
+              {SHOW_IOT && t.asset.kind === 'lift' ? <a href={`#/lift/${t.asset_id}`}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
             </div>
             <div className="card-sub">Opened {dateTimeIST(t.opened_at)} by {t.reported_by} · Category {t.category}</div>
           </div>
@@ -100,7 +101,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
               {t.parts?.length > 0 && <><span className="k">Parts</span><span>{t.parts.join(' · ')}</span></>}
               {t.cost != null && <><span className="k">Repair cost</span><span>{t.cost ? inr(t.cost) : 'Nil (covered)'}</span></>}
             </div>
-            {t.evidence?.length > 0 && (
+            {SHOW_IOT && t.evidence?.length > 0 && (
               <div style={{ padding: '0 16px 14px' }}>
                 <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)', letterSpacing: '0.05em' }}>SENSOR EVIDENCE</div>
                 <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>{t.evidence.map((e: string, i: number) => <li key={i}>{e}</li>)}</ul>
@@ -112,10 +113,10 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             )}
           </div>
           <div className="card">
-            <div className="card-head"><div><div className="card-title">Proof of service</div><div className="card-sub">Invoice, service report or photos attached when the repair was completed</div></div></div>
+            <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, service report or photos of this repair (optional)</div></div></div>
             <div style={{ padding: '10px 16px 14px' }}>
               {t.proofs?.length ? <ProofChips proofs={t.proofs} />
-                : <span className="tone-muted">{open ? 'Attach the invoice or service report when you mark this resolved.' : 'No document on file: closed before proof was required.'}</span>}
+                : <span className="tone-muted">{open ? 'Invoices or reports can be attached when the repair is resolved.' : 'No documents attached.'}</span>}
             </div>
           </div>
           <div className="card">

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { deleteJSON, getJSON, patchJSON, postJSON, usePoll, type Any } from '../api'
 import { ContractsPanel, RenewModal } from '../contracts'
 import { KpiCard } from '../components'
-import { FlowBar, notifyChanged } from '../flow'
+import { notifyChanged } from '../flow'
 import { dateYIST } from '../format'
 import { IAlert, ICalendar, IClock, IPlus, IWrench } from '../icons'
 import { Modal } from '../maint'
@@ -57,7 +57,7 @@ export function PlanTaskModal({ plan, onClose, onDone }: { plan: Any | null; onC
             {items.map((i) => <option key={i.id} value={i.id}>{i.name}{i.iot ? '' : ` · ${i.location}`}</option>)}
           </select></div>
       )}
-      <div className="field"><label>Task</label><input value={task} maxLength={200} placeholder="e.g. Oil and filter service" onChange={(e) => setTask(e.target.value)} /></div>
+      <div className="field"><label>Task</label><input value={task} maxLength={200} placeholder="e.g. Calibration check" onChange={(e) => setTask(e.target.value)} /></div>
       <div className="field-row">
         <div className="field"><label>Repeats</label><Freq days={every} onChange={(d) => { setEvery(d); setRemind(remindFor(d)) }} /></div>
         <div className="field"><label>Remind (days before)</label><input type="number" min={0} max={365} value={remind} onChange={(e) => setRemind(Number(e.target.value) || 0)} /></div>
@@ -147,11 +147,10 @@ export default function Planning() {
 
   return (
     <>
-      <FlowBar step={2} />
       <div className="page-head">
         <div>
           <h2>Service Dues &amp; Planning</h2>
-          <div className="sub">Planned maintenance for every equipment · the next due date moves forward each time a service is completed with proof</div>
+          <div className="sub">Planned maintenance for every equipment · the next due date moves forward each time a service is marked done</div>
         </div>
         <button className="btn btn-primary" onClick={() => setEditing('new')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Add planned task</button>
       </div>
@@ -165,7 +164,7 @@ export default function Planning() {
               status={k.due_soon ? { text: 'REMINDERS SENT', tone: 'warn' } : { text: 'NOTHING SOON', tone: 'good' }} link="#/alerts" />
             <KpiCard icon={<ICalendar />} title="Planned Tasks" value={k.total} subs={[{ lbl: 'Later than 30 d', val: k.scheduled }, { lbl: 'Contracts', val: amc.data?.contracts.length ?? '–' }]}
               status={{ text: 'ALL EQUIPMENT', tone: 'muted' }} />
-            <KpiCard icon={<IWrench />} title="Completed · 30 days" value={k.completed_30d} subs={[{ lbl: 'With proof', val: 'required' }]}
+            <KpiCard icon={<IWrench />} title="Completed · 30 days" value={k.completed_30d} subs={[{ lbl: 'Next due', val: 'auto-updated' }]}
               status={{ text: 'SEE SERVICE RECORDS', tone: 'muted' }} link="#/service" />
           </div>
 
@@ -194,7 +193,7 @@ export default function Planning() {
                         <td>{p.asset.kind === 'lift' ? <a href={`#/lift/${p.asset_id}`}><b>{p.asset.name}</b></a> : <b>{p.asset.name}</b>}<div className="card-sub">{p.asset.location}</div></td>
                         <td style={{ maxWidth: 300 }}>{p.task}</td>
                         <td>{p.every_label}</td>
-                        <td>{p.last_done.legacy ? <span className="tone-muted">~{dateYIST(p.last_done.ts)}</span> : <>{dateYIST(p.last_done.ts)}<div className="card-sub">{p.last_done.by}{p.last_done.has_proof ? ' · ✔ proof' : ''}</div></>}</td>
+                        <td>{p.last_done.legacy ? <span className="tone-muted">~{dateYIST(p.last_done.ts)}</span> : <>{dateYIST(p.last_done.ts)}<div className="card-sub">{p.last_done.by}{p.last_done.has_proof ? ' · documents attached' : ''}</div></>}</td>
                         <td>{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} />{p.rescheduled && <div className="card-sub">rescheduled</div>}</td>
                         <td>{p.remind_days} d before</td>
                         <td>{p.vendor ?? 'In-house'}</td>
