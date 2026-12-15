@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { postJSON, usePoll, type Any } from '../api'
 import { clock, dateIST, dateTimeIST, inr, num } from '../format'
 import { IBack, IMsg, ISpark } from '../icons'
-import { ContactVendor, Impact, Modal, Priority, SlaText, TicketStatus } from '../maint'
+import { ContactVendor, Impact, Priority, SlaText, TicketStatus } from '../maint'
+import { ProofChips, ResolveTicketModal } from '../serviceUi'
 
 function SlaRow({ label, c, hours }: { label: string; c: Any; hours?: number }) {
   if (!c || c.state === 'unassigned') return null
@@ -29,7 +30,6 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
   const [resolve, setResolve] = useState<string | null>(null)
   const [assignee, setAssignee] = useState('')
   const [comment, setComment] = useState('')
-  const [rc, setRc] = useState({ root_cause: '', action_taken: '', cost: '' })
   const [busy, setBusy] = useState(false)
   const t = d.data
   if (!t) return <div className="loading">Loading {ticketId}…</div>
@@ -40,7 +40,6 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
   }
   const setStatus = (status: string, extra: Any = {}) => act(`/api/v1/tickets/${t.id}/status`, { status, ...extra })
   const open = !['resolved', 'closed'].includes(t.status)
-  const assetHref = t.asset.kind === 'lift' ? `#/lift/${t.asset_id}` : `#/asset/${t.asset_id}`
   const since = (t.resolved_at || t.closed_at || Date.now() / 1000) - t.opened_at
   const c = t.contract
 
@@ -58,7 +57,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             </div>
             <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>{t.title}</div>
             <div className="card-sub" style={{ fontSize: 12.5 }}>
-              <a href={assetHref}><b>{t.asset.name}</b></a> · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
+              {t.asset.kind === 'lift' ? <a href={`#/lift/${t.asset_id}`}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
             </div>
             <div className="card-sub">Opened {dateTimeIST(t.opened_at)} by {t.reported_by} · Category {t.category}</div>
           </div>
@@ -111,6 +110,13 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
                 )}
               </div>
             )}
+          </div>
+          <div className="card">
+            <div className="card-head"><div><div className="card-title">Proof of service</div><div className="card-sub">Invoice, service report or photos attached when the repair was completed</div></div></div>
+            <div style={{ padding: '10px 16px 14px' }}>
+              {t.proofs?.length ? <ProofChips proofs={t.proofs} />
+                : <span className="tone-muted">{open ? 'Attach the invoice or service report when you mark this resolved.' : 'No document on file: closed before proof was required.'}</span>}
+            </div>
           </div>
           <div className="card">
             <div className="card-head"><div><div className="card-title">Activity</div><div className="card-sub">Every action is time-stamped for SLA and audit</div></div></div>
@@ -175,18 +181,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
       </div>
 
       {contact && <ContactVendor ticket={t} onClose={() => setContact(false)} onDone={() => { setContact(false); d.reload() }} />}
-      {resolve && (
-        <Modal title="Mark as resolved" sub="Captured for the asset history and vendor scorecard" onClose={() => setResolve(null)}
-          footer={<><button className="btn" onClick={() => setResolve(null)}>Cancel</button>
-            <button className="btn btn-primary" disabled={busy || !rc.action_taken} onClick={async () => {
-              await setStatus('resolved', { root_cause: rc.root_cause || undefined, action_taken: rc.action_taken, cost: rc.cost ? Number(rc.cost) : undefined })
-              setResolve(null)
-            }}>Save</button></>}>
-          <div className="field"><label>Root cause</label><textarea value={rc.root_cause} placeholder={t.root_cause || 'What failed and why'} onChange={(e) => setRc({ ...rc, root_cause: e.target.value })} /></div>
-          <div className="field"><label>Action taken</label><textarea value={rc.action_taken} placeholder="Repair done, parts replaced, test result" onChange={(e) => setRc({ ...rc, action_taken: e.target.value })} /></div>
-          <div className="field"><label>Repair cost (₹)</label><input type="number" value={rc.cost} placeholder="0 if covered" onChange={(e) => setRc({ ...rc, cost: e.target.value })} /></div>
-        </Modal>
-      )}
+      {resolve && <ResolveTicketModal ticket={t} onClose={() => setResolve(null)} onDone={() => { setResolve(null); d.reload() }} />}
     </>
   )
 }

@@ -30,8 +30,8 @@ export function SlaText({ c, label }: { c: Any; label?: string }) {
   return <span className={left < 3600 ? 'tone-warn' : ''}>{pre}{duration(left)} left</span>
 }
 
-export function Modal({ title, sub, onClose, children, footer }: {
-  title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode
+export function Modal({ title, sub, onClose, children, footer, wide }: {
+  title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean
 }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -40,7 +40,7 @@ export function Modal({ title, sub, onClose, children, footer }: {
   }, [onClose])
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal">
+      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <div><div className="card-title" style={{ fontSize: 15 }}>{title}</div>{sub && <div className="card-sub">{sub}</div>}</div>
           <button className="btn btn-sm" onClick={onClose}>✕</button>

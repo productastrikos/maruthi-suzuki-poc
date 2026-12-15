@@ -62,6 +62,8 @@ PLATFORM_URL=http://127.0.0.1:4375   # gateway → backend, same machine
 
 The backend loads fresh demo history at start and re-anchors it daily at 03:00 IST
 (`DAILY_RESET_HOUR`, `-1` to disable), so dates on the dashboard always look current.
+Equipment registered in the dashboard, planned tasks, completed services and their uploaded documents survive the
+reset. They live in `data/` (SQLite file plus `data/proofs/`), so back up that folder if the pilot data matters.
 
 ## nginx
 

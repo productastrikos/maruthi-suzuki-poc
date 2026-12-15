@@ -1,0 +1,754 @@
+"""Equipment register, service planning (dues), proof-of-service documents and the reminder feed.
+
+The five steps of the workshop maintenance flow map onto this module:
+  1. register / edit equipment ........ Planner.register_equipment / update_equipment / retire_equipment
+  2. service dues and planning ........ Planner.planning (+ plan CRUD)
+  3. alerts and reminders ............. Planner.reminders
+  4. completion with proof (invoices) . Planner.complete / resolve_ticket / records
+  5. drill-down only for IoT lifts .... item["drilldown"] in Planner.equipment
+
+Everything a user creates here (registered equipment, edited plans, completed services and their documents)
+is kept across demo re-seeds: see export_user_data / import_user_data, used by seed.py.
+"""
+import base64
+import binascii
+import json
+import random
+import re
+import secrets
+import sqlite3
+import time
+import zlib
+
+from shared.registry import (EDITABLE_FIELDS, EQUIPMENT, EQUIPMENT_BY_ID, ESCALATION_TO, LIFT_BY_ID, LIFT_EDITABLE, LIFT_IDS,
+                             RETIRE_FIELDS, TECH_BY_ID, VENDOR_BY_ID, apply_equipment_record, asset_info)
+
+from .analytics import DAY
+from .db import DB_PATH, Database
+
+IST_OFFSET = 19800
+OPEN_STATES = ("open", "assigned", "in_progress", "waiting_parts")
+PROOF_DIR = DB_PATH.parent / "proofs"
+MAX_PROOF_BYTES = 6 * 1024 * 1024
+MAX_PROOFS = 5
+ALLOWED_MIME = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+MAGIC = {"application/pdf": (b"%PDF",), "image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/webp": (b"RIFF",)}
+PROOF_KINDS = ("invoice", "service_report", "photo", "certificate", "other")
+CRITICALITY = ("Low", "Medium", "High", "Critical")
+SERVICE_KINDS = ("Planned service", "Calibration", "Inspection", "Other service")
+EVERY_LABEL = {1: "Daily", 7: "Weekly", 30: "Monthly", 91: "Quarterly", 182: "Half-yearly", 365: "Yearly"}
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def day0(ts):
+    """Start of the IST day containing ts."""
+    return ((ts + IST_OFFSET) // DAY) * DAY - IST_OFFSET
+
+
+def every_label(days):
+    return EVERY_LABEL.get(days) or (f"Every {days // 30} months" if days % 30 == 0 and days >= 60 else f"Every {days} days")
+
+
+def _text(v, name, maxlen, required=False):
+    v = "" if v is None else str(v).strip()
+    if required and not v:
+        raise ValueError(f"{name} is required")
+    if len(v) > maxlen:
+        raise ValueError(f"{name} is too long (max {maxlen} characters)")
+    return v
+
+
+def _num(v, name, lo, hi, default=None):
+    if v in (None, ""):
+        if default is None:
+            raise ValueError(f"{name} is required")
+        return default
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number")
+    if not lo <= n <= hi:
+        raise ValueError(f"{name} must be between {lo:g} and {hi:g}")
+    return n
+
+
+# ------------------------------------------------------------------------------------ sample documents (seed data)
+def make_pdf(lines):
+    """Tiny one-page PDF (Helvetica) used for the sample invoices and reports in the demo data."""
+    def esc(t):
+        return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    body = ["BT /F1 12 Tf 56 780 Td 18 TL"] + [f"({esc(l)}) Tj T*" for l in lines] + ["ET"]
+    stream = "\n".join(body).encode("latin-1", "replace")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offs = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n".encode() + b"0000000000 65535 f \n"
+    for o in offs:
+        out += f"{o:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+# ------------------------------------------------------------------------------------ seed plans
+LIFT_TASKS = [   # key, task, every (days), remind (days before), earliest / latest first-due offset from today
+    ("M", "Hydraulic oil level, hoses and lock action check", 30, 3, -2, 27),
+    ("Q", "Cylinder seals, anchor-bolt torque and electrical check", 91, 7, -3, 88),
+    ("Y", "Annual load test and safety certificate", 365, 30, -2, 300),
+]
+
+# asset -> [(task, every days, remind days, due in days from today, vendor id)]
+EQ_PLANS = {
+    "EQ-01": [("Quarterly PM visit: cameras, targets, turntables and field calibration (AMC)", 91, 7, 26, "V-01"),
+              ("Camera lens and target cleaning", 30, 3, 6, None)],
+    "EQ-02": [("Half-yearly PM: shaft and flange service, self-calibration (AMC)", 182, 14, 84, "V-01"),
+              ("Self-calibration with test weight", 30, 3, 12, None)],
+    "EQ-03": [("Quarterly PM: oil, oil filter and separator service (AMC)", 91, 7, 4, "V-02"),
+              ("Safety valve test", 365, 30, 140, None)],
+    "EQ-04": [("Vacuum pump oil change", 91, 7, 2, "V-03"),
+              ("Scale calibration and hose leak test (AMC)", 182, 14, 61, "V-03")],
+    "EQ-05": [("Annual NABL calibration certificate (AMC)", 365, 30, -15, "V-04"),
+              ("Check visit: leak test, HC residue and zero check", 182, 14, 41, "V-04")],
+    "EQ-06": [("Lubricate mount head and clamps", 30, 3, -3, None), ("Pneumatic check", 91, 7, 33, None)],
+    "EQ-07": [("Torque calibration", 182, 14, 57, None)],
+    "EQ-08": [("Membrane and filter check", 91, 7, 14, None)],
+    "EQ-09": [("Lead and clamp inspection", 30, 3, 9, None)],
+    "EQ-10": [("Replace intake and exhaust filters", 30, 3, -3, None), ("Burner and blower service", 365, 30, 96, None)],
+    "EQ-11": [("Stirrer and lid seal inspection", 30, 3, 17, None)],
+    "EQ-12": [("Meter accuracy check", 91, 7, 38, None)],
+    "EQ-13": [("Oil and filter service (250 h)", 91, 7, 5, None), ("Run test, fuel and coolant check", 30, 3, 8, None)],
+    "EQ-14": [("Battery health test", 91, 7, 3, "V-06")],
+    "EQ-15": [("Filter cleaning", 30, 3, 1, None), ("Wet service", 91, 7, 49, None)],
+    "EQ-16": [("Earth resistance test (< 5 ohm)", 30, 3, 13, "V-06")],
+    "EQ-17": [("Seal and bearing check", 91, 7, 29, None)],
+    "EQ-18": [("Sludge removal and dosing check", 30, 3, 4, None)],
+}
+
+
+def seed_plans(db, now):
+    D0 = day0(now)
+    rows = []
+    for lid in LIFT_IDS:
+        r = random.Random(f"plan-{lid}")
+        for key, task, every, remind, lo, hi in LIFT_TASKS:
+            rows.append((f"PL-{lid}-{key}", lid, task, every, remind, D0 + r.randint(lo, hi) * DAY + 12 * 3600, None, "seed"))
+    for eid, tasks in EQ_PLANS.items():
+        for i, (task, every, remind, due_in, vendor) in enumerate(tasks, 1):
+            rows.append((f"PL-{eid}-{i}", eid, task, every, remind, D0 + due_in * DAY + 12 * 3600, vendor, "seed"))
+    db.many("INSERT INTO service_plans(id, asset_id, task, every_days, remind_days, first_due, vendor_id, source, created_at) "
+            f"VALUES(?,?,?,?,?,?,?,?,{now})", rows)
+
+
+def _sample_proof(db, ref_kind, ref_id, kind, filename, lines, now):
+    PROOF_DIR.mkdir(parents=True, exist_ok=True)
+    pid = f"PF-S{zlib.crc32(f'{ref_kind}/{ref_id}/{kind}'.encode()) % 10 ** 6:06d}"
+    data = make_pdf(lines)
+    (PROOF_DIR / f"{pid}.pdf").write_bytes(data)
+    db.x("INSERT OR REPLACE INTO proofs(id, ref_kind, ref_id, kind, filename, mime, size, path, uploaded_at, uploaded_by) "
+         "VALUES(?,?,?,?,?,?,?,?,?,?)",
+         (pid, ref_kind, ref_id, kind, filename, "application/pdf", len(data), f"{pid}.pdf", now, "Demo data"))
+
+
+def seed_samples(db, now, tickets):
+    """A few completed services with sample documents, so the proof trail is visible from the first start."""
+    def vendor_name(vid):
+        return VENDOR_BY_ID[vid]["name"] if vid in VENDOR_BY_ID else "In-house stores"
+
+    for t in tickets:
+        if t["asset_id"] not in ("EQ-04", "FF-L03", "GF-L06", "FF-L06") or not t["cost"] or t["status"] != "closed":
+            continue
+        dt = time.strftime("%d %b %Y", time.gmtime(t["resolved_at"] + IST_OFFSET))
+        _sample_proof(db, "ticket", t["id"], "invoice", f"Invoice-{t['id']}.pdf", [
+            "SAMPLE TAX INVOICE  (demo data - not a real document)", "",
+            f"Supplier : {vendor_name(t['assignee_id'])}", f"Invoice  : SINV/{t['id'][-4:]}/26   Date: {dt}",
+            f"Asset    : {asset_info(t['asset_id'])['name']}", f"Work     : {t['title']}", "",
+            f"Amount   : Rs {t['cost']:,.0f}  (incl. GST)", "", "Generated by the Astrikos IEMS demo seed."], now)
+
+    samples = [  # asset, plan, days ago, who (id), name, cost, summary, proof kind
+        ("EQ-09", "PL-EQ-09-1", 21, "T-01", "Suresh M", 0, "Leads, clamps and terminals inspected; one clamp tightened.", "service_report"),
+        ("EQ-14", "PL-EQ-14-1", 88, "V-06", "Sri Sai Electricals", 1800, "Battery bank load test: 2 weak cells noted, retest in 3 months.", "invoice"),
+        ("EQ-08", "PL-EQ-08-1", 77, "T-01", "Suresh M", 0, "Membrane and inline filter checked, purity 97.8% N2.", "service_report"),
+    ]
+    for aid, plan, ago, who, name, cost, summary, kind in samples:
+        ts = day0(now) - ago * DAY + 11 * 3600
+        uid = f"SR-S{plan[-4:].replace('-', '')}"
+        db.x("INSERT INTO service_log(asset_id, ts, kind, vendor_id, summary, cost, uid, plan_id, done_by, source) "
+             "VALUES(?,?,?,?,?,?,?,?,?, 'seed')", (aid, ts, "Planned service", who if who in VENDOR_BY_ID else None, summary, cost,
+                                                   uid, plan, name))
+        dt = time.strftime("%d %b %Y", time.gmtime(ts + IST_OFFSET))
+        head = "SAMPLE TAX INVOICE" if kind == "invoice" else "SAMPLE SERVICE REPORT"
+        lines = [f"{head}  (demo data - not a real document)", "", f"Done by  : {name}", f"Date     : {dt}",
+                 f"Asset    : {asset_info(aid)['name']}", f"Work     : {summary}"]
+        if cost:
+            lines += ["", f"Amount   : Rs {cost:,.0f}  (incl. GST)"]
+        _sample_proof(db, "service", uid, kind, f"{'Invoice' if kind == 'invoice' else 'Service-report'}-{uid}.pdf", lines, now)
+
+
+# ------------------------------------------------------------------------------------ keep user data across re-seeds
+def export_user_data(path):
+    """Read everything users created from an existing database file (None if there is nothing usable)."""
+    if not path.exists():
+        return None
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    try:
+        q = {"equipment_reg": "SELECT * FROM equipment_reg",
+             "service_plans": "SELECT * FROM service_plans WHERE source='user'",
+             "service_log": "SELECT * FROM service_log WHERE source='user'",
+             "proofs": "SELECT * FROM proofs WHERE ref_kind='service' AND uploaded_by IS NOT 'Demo data'"}
+        return {t: [dict(r) for r in conn.execute(sql).fetchall()] for t, sql in q.items()}
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+
+
+def import_user_data(db, data):
+    for table, rows in (data or {}).items():
+        for r in rows:
+            r = {k: v for k, v in r.items() if not (table == "service_log" and k == "id")}
+            cols = ", ".join(r)
+            db.x(f"INSERT OR REPLACE INTO {table}({cols}) VALUES({', '.join('?' * len(r))})", tuple(r.values()))
+
+
+# ------------------------------------------------------------------------------------ the planner
+class Planner:
+    def __init__(self, db: Database, cmms):
+        self.db = db
+        self.cmms = cmms
+        PROOF_DIR.mkdir(parents=True, exist_ok=True)
+        self.load_registry()
+
+    # ------------------------------------------------------------ register (step 1)
+    def load_registry(self):
+        for r in self.db.q("SELECT * FROM equipment_reg ORDER BY created_at"):
+            apply_equipment_record({"id": r["id"], "source": r["source"], "data": json.loads(r["data"])})
+
+    def _clean_equipment(self, body, lift=False, partial=False):
+        out = {}
+        spec = [("name", 120, True), ("category", 80, True), ("cat_id", 30, True), ("group", 40, True), ("make", 80, False),
+                ("model", 80, False), ("serial", 60, False), ("asset_tag", 40, False), ("location", 120, False),
+                ("notes", 500, False)]
+        for key, maxlen, req in spec:
+            if key not in body and partial:
+                continue
+            if lift and key not in LIFT_EDITABLE:
+                continue
+            out[key] = _text(body.get(key), key.replace("_", " "), maxlen, required=req)
+        for key in ("installed", "warranty_end"):
+            if key in body or not partial:
+                v = _text(body.get(key), key.replace("_", " "), 10)
+                if v and not DATE_RE.match(v):
+                    raise ValueError(f"{key.replace('_', ' ')} must be a date (YYYY-MM-DD)")
+                out[key] = v
+        if "criticality" in body or not partial:
+            c = body.get("criticality") or "Medium"
+            if c not in CRITICALITY:
+                raise ValueError("criticality must be Low, Medium, High or Critical")
+            out["criticality"] = c
+        if not lift and ("qty" in body or not partial):
+            out["qty"] = int(_num(body.get("qty"), "quantity", 1, 999, default=1))
+        return out
+
+    def _check_serial(self, serial, own_id=None):
+        s = (serial or "").strip().lower()
+        if not s or s in ("per unit", "per pit", "per pump", "—", "-"):
+            return
+        for e in [*EQUIPMENT, *LIFT_BY_ID.values()]:
+            if e["id"] != own_id and str(e.get("serial", "")).strip().lower() == s and not e.get("retired"):
+                raise ValueError(f"Serial number {serial} is already registered as {e['id']}")
+
+    def _next_eq(self):
+        n = max(int(e["id"].split("-")[1]) for e in EQUIPMENT) + 1
+        return f"EQ-{n:02d}", f"PWA-EQ-{n:03d}"
+
+    def register_equipment(self, body, now=None):
+        now = now or time.time()
+        data = self._clean_equipment(body)
+        self._check_serial(data.get("serial"))
+        eid, tag = self._next_eq()
+        if data.get("asset_tag"):
+            if any(e.get("asset_tag") == data["asset_tag"] for e in [*EQUIPMENT, *LIFT_BY_ID.values()]):
+                raise ValueError(f"QR / asset tag {data['asset_tag']} is already in use")
+        else:
+            data["asset_tag"] = tag
+        data["registered_on"] = now
+        plans = body.get("plan") or []
+        if len(plans) > 30:
+            raise ValueError("too many plan tasks (max 30)")
+        cleaned = [self._clean_plan(p, now) for p in plans]
+        self.db.x("INSERT INTO equipment_reg(id, source, data, created_at, updated_at) VALUES(?, 'user', ?, ?, ?)",
+                  (eid, json.dumps(data), now, now))
+        apply_equipment_record({"id": eid, "source": "user", "data": data})
+        for p in cleaned:
+            self._insert_plan(eid, p, now)
+        return self._equipment_items(now, only=[eid])[0]
+
+    def update_equipment(self, eid, body, now=None):
+        now = now or time.time()
+        is_lift = eid in LIFT_BY_ID
+        if not is_lift and eid not in EQUIPMENT_BY_ID:
+            raise ValueError("unknown equipment")
+        clean = self._clean_equipment(body, lift=is_lift, partial=True)
+        if not clean.get("asset_tag"):
+            clean.pop("asset_tag", None)        # the QR tag cannot be blanked; it is already printed on the machine
+        if "retired" in body and not is_lift and body["retired"] is False:
+            clean.update({"retired": False, "retired_on": None, "retired_reason": ""})
+        if "serial" in clean:
+            self._check_serial(clean["serial"], own_id=eid)
+        if clean.get("asset_tag") and any(e.get("asset_tag") == clean["asset_tag"] and e["id"] != eid
+                                          for e in [*EQUIPMENT, *LIFT_BY_ID.values()]):
+            raise ValueError(f"QR / asset tag {clean['asset_tag']} is already in use")
+        self._save_register(eid, clean, now)
+        return self._equipment_items(now, only=[eid], include_retired=True)[0]
+
+    def retire_equipment(self, eid, reason, now=None):
+        now = now or time.time()
+        if eid in LIFT_BY_ID:
+            raise ValueError("IoT-monitored lifts cannot be removed here (decommission the gateway first)")
+        if eid not in EQUIPMENT_BY_ID:
+            raise ValueError("unknown equipment")
+        open_t = self.db.one("SELECT COUNT(*) n FROM tickets WHERE asset_id=? AND status IN ('open','assigned','in_progress','waiting_parts')",
+                             (eid,))["n"]
+        if open_t:
+            raise ValueError("Close the open breakdown ticket(s) on this equipment before removing it")
+        self._save_register(eid, {"retired": True, "retired_on": now, "retired_reason": _text(reason, "reason", 200)}, now)
+        return {"id": eid, "retired": True}
+
+    def _save_register(self, eid, changes, now):
+        row = self.db.one("SELECT * FROM equipment_reg WHERE id=?", (eid,))
+        if row:
+            data = {**json.loads(row["data"]), **changes}
+            source = row["source"]
+        else:
+            source = "user" if EQUIPMENT_BY_ID.get(eid, {}).get("source") == "user" else "patch"
+            data = dict(changes)
+        self.db.x("INSERT OR REPLACE INTO equipment_reg(id, source, data, created_at, updated_at) VALUES(?,?,?,?,?)",
+                  (eid, source, json.dumps(data), (row or {}).get("created_at") or now, now))
+        apply_equipment_record({"id": eid, "source": source, "data": data})
+
+    # ------------------------------------------------------------ equipment list (steps 1 and 5)
+    def _equipment_items(self, now, only=None, include_retired=False):
+        open_t = {}
+        for t in self.db.q("SELECT id, asset_id, title, status, impact, priority FROM tickets WHERE status IN "
+                           "('open','assigned','in_progress','waiting_parts')"):
+            open_t.setdefault(t["asset_id"], []).append(t)
+        plans = {}
+        for p in self._plan_views(now):
+            plans.setdefault(p["asset_id"], []).append(p)
+        last = {}
+        for r in self.db.q("SELECT l.* FROM service_log l JOIN (SELECT asset_id, MAX(ts) m FROM service_log "
+                           "WHERE kind != 'Contract renewed' GROUP BY asset_id) x ON x.asset_id=l.asset_id AND x.m=l.ts"):
+            last.setdefault(r["asset_id"], r)
+        proofed = self._proofed()
+        items = []
+        rows = [*({**l, "name": f"2-Post Lift {l['id']}", "category": "Two-post lift", "group": "Vehicle lifts",
+                   "location": l.get("location") or f"{l['floor_name']} · Bay {l['bay']:02d}", "kind": "lift"} for l in LIFT_BY_ID.values()),
+                *({**e, "kind": "equipment"} for e in EQUIPMENT)]
+        for e in rows:
+            if only and e["id"] not in only:
+                continue
+            if e.get("retired") and not include_retired:
+                continue
+            tk = open_t.get(e["id"], [])
+            pl = sorted(plans.get(e["id"], []), key=lambda p: p["due"])
+            lr = last.get(e["id"])
+            c = None
+            if e["kind"] == "equipment":
+                cv = self.cmms._contract_view(self.cmms.current_contract(e["id"]), now)
+                if cv:
+                    c = {"id": cv["id"], "kind": cv["kind"], "vendor": cv["vendor"]["name"], "end_ts": cv["end_ts"],
+                         "days_left": cv["days_left"], "status": cv["status"]}
+            items.append({
+                "id": e["id"], "kind": e["kind"], "name": e["name"], "category": e["category"], "cat_id": e.get("cat_id"),
+                "group": e.get("group") or "Workshop machinery", "make": e.get("make", ""), "model": e.get("model", ""),
+                "serial": e.get("serial", ""), "asset_tag": e.get("asset_tag", ""), "location": e.get("location", ""),
+                "installed": e.get("installed", ""), "warranty_end": e.get("warranty_end", ""),
+                "criticality": e.get("criticality", "Medium"), "qty": e.get("qty", 1), "notes": e.get("notes", ""),
+                "source": e.get("source", "seed"), "retired": bool(e.get("retired")), "retired_reason": e.get("retired_reason", ""),
+                "floor": e.get("floor"), "bay": e.get("bay"),
+                "iot": e["kind"] == "lift", "drilldown": f"#/lift/{e['id']}" if e["kind"] == "lift" else None,
+                "status": "down" if any(t["impact"] == "down" for t in tk) else "limited" if tk else "running",
+                "open_tickets": tk,
+                "plan": {"count": len(pl), "overdue": sum(1 for p in pl if p["state"] == "overdue"),
+                         "due_soon": sum(1 for p in pl if p["state"] == "due_soon"),
+                         "next": ({k: pl[0][k] for k in ("id", "task", "due", "days_left", "state")} if pl else None)},
+                "last_service": ({"ts": lr["ts"], "kind": lr["kind"], "summary": lr["summary"],
+                                  "has_proof": bool(lr["uid"] in proofed["service"] or lr["ticket_id"] in proofed["ticket"])} if lr else None),
+                "contract": c,
+            })
+        return items
+
+    def equipment(self, now=None, include_retired=False):
+        now = now or time.time()
+        items = self._equipment_items(now, include_retired=include_retired)
+        live = [i for i in items if not i["retired"]]
+        return {"items": items, "kpis": {
+            "items": len(live), "units": sum(i["qty"] for i in live),
+            "running": sum(1 for i in live if i["status"] == "running"),
+            "limited": sum(1 for i in live if i["status"] == "limited"),
+            "down": sum(1 for i in live if i["status"] == "down"),
+            "overdue": sum(1 for i in live if i["plan"]["overdue"]),
+            "due_soon": sum(1 for i in live if i["plan"]["due_soon"] and not i["plan"]["overdue"]),
+            "iot": sum(1 for i in live if i["iot"]), "with_amc": sum(1 for i in live if i["contract"]),
+            "retired": len(items) - len(live)}}
+
+    # ------------------------------------------------------------ plans (step 2)
+    def _clean_plan(self, p, now, partial=False):
+        out = {}
+        if "task" in p or not partial:
+            out["task"] = _text(p.get("task"), "task", 200, required=True)
+        if "every_days" in p or not partial:
+            out["every_days"] = int(_num(p.get("every_days"), "frequency (days)", 1, 3650))
+        if "remind_days" in p or not partial:
+            out["remind_days"] = int(_num(p.get("remind_days"), "reminder (days before)", 0, 365, default=7))
+        if "vendor_id" in p or not partial:
+            v = p.get("vendor_id") or None
+            if v and v not in VENDOR_BY_ID:
+                raise ValueError("unknown vendor")
+            out["vendor_id"] = v
+        if p.get("due_on") not in (None, ""):
+            d = _num(p.get("due_on"), "due date", 946684800, 4102444800)
+            if d < now - 400 * DAY:
+                raise ValueError("due date is too far in the past")
+            out["due_on"] = d
+        return out
+
+    def _insert_plan(self, asset_id, p, now):
+        pid = "PU-" + secrets.token_hex(4).upper()
+        first = p.get("due_on") or now + p["every_days"] * DAY
+        self.db.x("INSERT INTO service_plans(id, asset_id, task, every_days, remind_days, first_due, vendor_id, source, created_at) "
+                  "VALUES(?,?,?,?,?,?,?, 'user', ?)", (pid, asset_id, p["task"], p["every_days"], p["remind_days"],
+                                                       day0(first) + 12 * 3600, p.get("vendor_id"), now))
+        return pid
+
+    def add_plan(self, asset_id, body, now=None):
+        now = now or time.time()
+        if not asset_info(asset_id) or (EQUIPMENT_BY_ID.get(asset_id) or {}).get("retired"):
+            raise ValueError("unknown equipment")
+        pid = self._insert_plan(asset_id, self._clean_plan(body, now), now)
+        return self.plan(pid, now)
+
+    def update_plan(self, pid, body, now=None):
+        now = now or time.time()
+        row = self.db.one("SELECT * FROM service_plans WHERE id=?", (pid,))
+        if not row:
+            raise ValueError("plan not found")
+        c = self._clean_plan(body, now, partial=True)
+        sets = {k: v for k, v in c.items() if k in ("task", "every_days", "remind_days", "vendor_id")}
+        if "due_on" in c:
+            sets["due_override"] = day0(c["due_on"]) + 12 * 3600
+        if body.get("active") is not None:
+            sets["active"] = 1 if body["active"] else 0
+        if sets:
+            sets["source"] = "user"        # edited built-in plans are kept across re-seeds
+            self.db.x(f"UPDATE service_plans SET {', '.join(f'{k}=?' for k in sets)} WHERE id=?", (*sets.values(), pid))
+        return self.plan(pid, now)
+
+    def delete_plan(self, pid):
+        if not self.db.one("SELECT id FROM service_plans WHERE id=?", (pid,)):
+            raise ValueError("plan not found")
+        self.db.x("UPDATE service_plans SET active=0, source='user' WHERE id=?", (pid,))
+        return {"id": pid, "deleted": True}
+
+    def plan(self, pid, now=None):
+        now = now or time.time()
+        return next((p for p in self._plan_views(now) if p["id"] == pid), None)
+
+    def _proofed(self):
+        out = {"service": set(), "ticket": set()}
+        for r in self.db.q("SELECT DISTINCT ref_kind, ref_id FROM proofs"):
+            if r["ref_kind"] in out:
+                out[r["ref_kind"]].add(r["ref_id"])
+        return out
+
+    def _who(self, r):
+        if r.get("done_by"):
+            return r["done_by"]
+        return VENDOR_BY_ID[r["vendor_id"]]["name"] if r.get("vendor_id") in VENDOR_BY_ID else "In-house team"
+
+    def _plan_views(self, now, asset_id=None, include_inactive=False):
+        sql, params = "SELECT * FROM service_plans WHERE 1=1", []
+        if not include_inactive:
+            sql += " AND active=1"
+        if asset_id:
+            sql += " AND asset_id=?"
+            params.append(asset_id)
+        plans = self.db.q(sql, params)
+        last = {r["plan_id"]: r for r in self.db.q(
+            "SELECT l.* FROM service_log l JOIN (SELECT plan_id, MAX(ts) m FROM service_log WHERE plan_id IS NOT NULL "
+            "GROUP BY plan_id) x ON x.plan_id=l.plan_id AND x.m=l.ts")}
+        proofed = self._proofed()["service"]
+        today = day0(now)
+        out = []
+        for p in plans:
+            info = asset_info(p["asset_id"])
+            row = LIFT_BY_ID.get(p["asset_id"]) or EQUIPMENT_BY_ID.get(p["asset_id"])
+            if not info or row is None or row.get("retired"):
+                continue
+            lr = last.get(p["id"])
+            due = p["due_override"] or ((lr["ts"] + p["every_days"] * DAY) if lr else p["first_due"])
+            days_left = round((day0(due) - today) / DAY)
+            state = ("overdue" if days_left < 0 else "due_soon" if days_left <= max(p["remind_days"], 0) else
+                     "upcoming" if days_left <= 30 else "scheduled")
+            out.append({
+                "id": p["id"], "asset_id": p["asset_id"], "asset": {**info, "group": row.get("group") or "Vehicle lifts",
+                                                                   "criticality": row.get("criticality", "Medium")},
+                "task": p["task"], "every_days": p["every_days"], "every_label": every_label(p["every_days"]),
+                "remind_days": p["remind_days"], "vendor_id": p["vendor_id"],
+                "vendor": VENDOR_BY_ID[p["vendor_id"]]["name"] if p["vendor_id"] in VENDOR_BY_ID else None,
+                "due": due, "days_left": days_left, "state": state, "rescheduled": bool(p["due_override"]), "source": p["source"],
+                "last_done": ({"ts": lr["ts"], "by": self._who(lr), "cost": lr["cost"], "summary": lr["summary"], "uid": lr["uid"],
+                               "has_proof": lr["uid"] in proofed} if lr
+                              else {"ts": p["first_due"] - p["every_days"] * DAY, "legacy": True}),
+            })
+        return out
+
+    def planning(self, now=None):
+        now = now or time.time()
+        items = sorted(self._plan_views(now), key=lambda p: (p["due"], p["asset_id"]))
+        by = lambda s: sum(1 for p in items if p["state"] == s)  # noqa: E731
+        return {"items": items, "kpis": {
+            "total": len(items), "overdue": by("overdue"), "due_soon": by("due_soon"), "next_30": by("upcoming"),
+            "scheduled": by("scheduled"), "equipment_with_overdue": len({p["asset_id"] for p in items if p["state"] == "overdue"}),
+            "completed_30d": self.db.one("SELECT COUNT(*) n FROM service_log WHERE ts > ? AND kind != 'Contract renewed' "
+                                         "AND (source IN ('user','ticket') OR uid IS NOT NULL)", (now - 30 * DAY,))["n"]}}
+
+    # ------------------------------------------------------------ proofs (step 4)
+    def _check_proofs(self, files, cost=0.0, existing_kinds=()):
+        files = files or []
+        if len(files) > MAX_PROOFS:
+            raise ValueError(f"attach at most {MAX_PROOFS} documents")
+        if not files and not existing_kinds:
+            raise ValueError("Attach proof of the service: an invoice, service report or photo")
+        out = []
+        for f in files:
+            mime = str(f.get("mime") or "").lower()
+            if mime not in ALLOWED_MIME:
+                raise ValueError("Only PDF, PNG, JPG or WebP documents can be attached")
+            try:
+                raw = base64.b64decode(str(f.get("data") or ""), validate=True)
+            except (binascii.Error, ValueError):
+                raise ValueError("A document could not be read; attach it again")
+            if not raw:
+                raise ValueError("An attached document is empty")
+            if len(raw) > MAX_PROOF_BYTES:
+                raise ValueError(f"A document is larger than {MAX_PROOF_BYTES // 1024 // 1024} MB")
+            if not any(raw.startswith(m) for m in MAGIC[mime]) or (mime == "image/webp" and raw[8:12] != b"WEBP"):
+                raise ValueError("A document does not match its file type")
+            kind = f.get("kind") if f.get("kind") in PROOF_KINDS else "other"
+            name = re.sub(r"[^\w.\- ]+", "_", str(f.get("filename") or "document"))[:80] or "document"
+            out.append({"kind": kind, "filename": name, "mime": mime, "raw": raw})
+        if cost > 0 and "invoice" not in [*existing_kinds, *(o["kind"] for o in out)]:
+            raise ValueError(f"Attach the invoice for the Rs {cost:,.0f} spent (choose 'Invoice' as the document type)")
+        return out
+
+    def _store_proofs(self, ref_kind, ref_id, files, by, now):
+        for f in files:
+            pid = "PF-" + secrets.token_hex(5).upper()
+            fname = pid + ALLOWED_MIME[f["mime"]]
+            (PROOF_DIR / fname).write_bytes(f["raw"])
+            self.db.x("INSERT INTO proofs(id, ref_kind, ref_id, kind, filename, mime, size, path, uploaded_at, uploaded_by) "
+                      "VALUES(?,?,?,?,?,?,?,?,?,?)", (pid, ref_kind, ref_id, f["kind"], f["filename"], f["mime"],
+                                                      len(f["raw"]), fname, now, by))
+
+    def proofs(self, ref_kind, ref_id):
+        rows = self.db.q("SELECT * FROM proofs WHERE ref_kind=? AND ref_id=? ORDER BY uploaded_at", (ref_kind, ref_id))
+        return [self._proof_view(r) for r in rows]
+
+    @staticmethod
+    def _proof_view(r):
+        return {"id": r["id"], "kind": r["kind"], "filename": r["filename"], "mime": r["mime"], "size": r["size"],
+                "uploaded_at": r["uploaded_at"], "uploaded_by": r["uploaded_by"], "url": f"/api/v1/proofs/{r['id']}/file"}
+
+    def proof_file(self, pid):
+        r = self.db.one("SELECT * FROM proofs WHERE id=?", (pid,))
+        if not r:
+            return None
+        p = PROOF_DIR / r["path"]
+        return (p, r) if p.is_file() else None
+
+    # ------------------------------------------------------------ complete a planned service (step 4)
+    def _done_by(self, body):
+        did = body.get("done_by_id")
+        if did in VENDOR_BY_ID:
+            return did, VENDOR_BY_ID[did]["name"]
+        if did in TECH_BY_ID:
+            return None, TECH_BY_ID[did]["name"]
+        return None, _text(body.get("done_by_name"), "who did the work", 80, required=True)
+
+    def complete(self, body, now=None, actor="Maintenance lead"):
+        now = now or time.time()
+        plan = None
+        if body.get("plan_id"):
+            plan = self.db.one("SELECT * FROM service_plans WHERE id=? AND active=1", (body["plan_id"],))
+            if not plan:
+                raise ValueError("planned task not found")
+        asset_id = plan["asset_id"] if plan else body.get("asset_id")
+        info = asset_info(asset_id or "")
+        if not info:
+            raise ValueError("unknown equipment")
+        summary = _text(body.get("summary"), "what was done", 400, required=True)
+        cost = _num(body.get("cost"), "cost", 0, 10_000_000, default=0.0)
+        notes = _text(body.get("notes"), "notes", 500)
+        done_on = _num(body.get("done_on"), "service date", 946684800, 4102444800, default=now)
+        if done_on > now + DAY:
+            raise ValueError("service date cannot be in the future")
+        if done_on < now - 400 * DAY:
+            raise ValueError("service date is more than a year ago")
+        vendor_id, who = self._done_by(body)
+        files = self._check_proofs(body.get("proofs"), cost)
+        kind = body.get("kind") if body.get("kind") in SERVICE_KINDS else "Planned service"
+        contract_id = None
+        cv = self.cmms.current_contract(asset_id)
+        if plan and cv and cv["status"] == "active" and vendor_id == cv["vendor_id"]:
+            contract_id, kind = cv["id"], ("Calibration" if cv["kind"] == "Calibration" else "PM visit")   # counts as an AMC visit
+        uid = "SR-" + secrets.token_hex(4).upper()
+        self.db.x("INSERT INTO service_log(asset_id, ts, kind, vendor_id, summary, cost, contract_id, uid, plan_id, done_by, notes, source) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?, 'user')",
+                  (asset_id, done_on, kind, vendor_id, summary, cost or None, contract_id, uid, plan["id"] if plan else None, who, notes or None))
+        self._store_proofs("service", uid, files, actor, now)
+        if plan:
+            self.db.x("UPDATE service_plans SET due_override=NULL, source='user' WHERE id=?", (plan["id"],))
+        return {"uid": uid, "asset_id": asset_id, "plan": self.plan(plan["id"], now) if plan else None,
+                "record": next((r for r in self.records(asset_id=asset_id, now=now) if r["uid"] == uid), None)}
+
+    # ------------------------------------------------------------ resolve a breakdown ticket with proof (step 4)
+    def resolve_ticket(self, tid, status, body, now=None, actor="Service manager"):
+        now = now or time.time()
+        t = self.db.one("SELECT * FROM tickets WHERE id=?", (tid,))
+        if not t:
+            raise ValueError("ticket not found")
+        files = []
+        if status in ("resolved", "closed"):
+            existing = [p["kind"] for p in self.proofs("ticket", tid)]
+            cost = _num(body.get("cost"), "repair cost", 0, 10_000_000, default=float(t["cost"] or 0))
+            files = self._check_proofs(body.get("proofs"), cost, existing)
+            body = {**body, "cost": cost}
+        res = self.cmms.set_status(tid, status, body, actor=actor, now=now)
+        if files:
+            self._store_proofs("ticket", tid, files, actor, now)
+            names = ", ".join(f["filename"] for f in files)
+            self.cmms.event(tid, "comment", f"Proof attached: {names}", actor, now + 1)
+        return res
+
+    # ------------------------------------------------------------ service records (step 4 view)
+    def records(self, asset_id=None, kind=None, limit=300, now=None):
+        sql, params = "SELECT * FROM service_log WHERE kind != 'Contract renewed'", []
+        if asset_id:
+            sql += " AND asset_id=?"
+            params.append(asset_id)
+        if kind:
+            sql += " AND kind=?"
+            params.append(kind)
+        sql += " ORDER BY ts DESC, id DESC LIMIT ?"
+        params.append(limit)
+        rows = self.db.q(sql, params)
+        refs = {}
+        for p in self.db.q("SELECT * FROM proofs"):
+            refs.setdefault((p["ref_kind"], p["ref_id"]), []).append(self._proof_view(p))
+        out = []
+        for r in rows:
+            info = asset_info(r["asset_id"]) or {"name": r["asset_id"], "location": "", "kind": "equipment"}
+            proofs = [*refs.get(("service", r["uid"]), []), *refs.get(("ticket", r["ticket_id"]), [])] if (r["uid"] or r["ticket_id"]) else []
+            out.append({"id": r["id"], "uid": r["uid"], "asset_id": r["asset_id"], "asset": info, "ts": r["ts"], "kind": r["kind"],
+                        "summary": r["summary"], "cost": r["cost"], "by": self._who(r), "ticket_id": r["ticket_id"],
+                        "plan_id": r["plan_id"], "notes": r["notes"], "proofs": proofs,
+                        "legacy": not proofs, "source": r["source"]})
+        return out
+
+    def awaiting(self, now=None):
+        """Work that is open and needs a completion with proof: breakdown tickets and overdue / due planned tasks."""
+        now = now or time.time()
+        tickets = self.cmms.tickets(status="open", now=now)
+        planned = [p for p in self._plan_views(now) if p["state"] in ("overdue", "due_soon")]
+        return {"breakdowns": tickets, "planned": sorted(planned, key=lambda p: p["due"])}
+
+    # ------------------------------------------------------------ reminders (step 3)
+    def reminders(self, now=None):
+        now = now or time.time()
+        items = []
+        escalate_to = TECH_BY_ID[ESCALATION_TO]["name"]
+        for p in self._plan_views(now):
+            if p["state"] not in ("overdue", "due_soon"):
+                continue
+            d = p["days_left"]
+            title = (f"{p['task']}: overdue by {-d} d" if d < 0 else f"{p['task']}: due today" if d == 0 else f"{p['task']}: due in {d} d")
+            sent = [{"stage": f"{p['remind_days']}-day reminder", "ts": day0(p["due"]) - p["remind_days"] * DAY + 9.5 * 3600,
+                     "channel": "App + WhatsApp", "to": "Maintenance lead, Service manager"}]
+            if d < 0:
+                sent.append({"stage": "Overdue notice", "ts": day0(p["due"]) + DAY + 9.5 * 3600, "channel": "App + WhatsApp",
+                             "to": "Maintenance lead, Service manager"})
+            if d <= -7:
+                sent.append({"stage": "Escalation", "ts": day0(p["due"]) + 7 * DAY + 9.5 * 3600, "channel": "Email",
+                             "to": f"{escalate_to} (Works manager)"})
+            items.append({"id": f"plan:{p['id']}", "type": "service_due", "severity": "critical" if d < 0 else "warning" if d <= 2 else "info",
+                          "asset_id": p["asset_id"], "asset_name": p["asset"]["name"], "location": p["asset"]["location"],
+                          "title": title, "detail": f"{p['every_label']} · last done {self._ddmmm(p['last_done']['ts'])}"
+                          + (f" by {p['last_done']['by']}" if p["last_done"].get("by") else " (before the platform)")
+                          + (f" · vendor {p['vendor']}" if p["vendor"] else ""),
+                          "due": p["due"], "days_left": d, "sent": [s for s in sent if s["ts"] <= now],
+                          "action": {"type": "complete", "plan_id": p["id"]}})
+        amc = self.cmms.amc_overview(now)
+        sent_by_contract = {}
+        for r in amc["reminders"]:
+            sent_by_contract.setdefault(r["contract_id"], []).append({"stage": r["stage"], "ts": r["sent_at"], "channel": r["channel"],
+                                                                      "to": r["recipient"]})
+        for c in amc["contracts"]:
+            if c["days_left"] > 90:
+                continue
+            lapsed = c["days_left"] < 0
+            kind, left = c["kind"], c["days_left"]
+            if lapsed and kind == "Calibration":
+                title = f"Calibration expired {-left} d ago: do not use {c['asset']['name']} until recalibrated"
+            elif lapsed:
+                title = f"{kind} expired {-left} d ago"
+            else:
+                title = f"{kind} renewal due in {left} d"
+            items.append({"id": f"contract:{c['id']}", "type": "contract_renewal", "severity": "critical" if lapsed or left <= 30 else "warning",
+                          "asset_id": c["asset_id"], "asset_name": c["asset"]["name"], "location": c["asset"]["location"],
+                          "title": title,
+                          "detail": f"{c['id']} · {c['vendor']['name']} · {c['coverage']}" + (f" · {c['notes']}" if c.get("notes") else ""),
+                          "due": c["end_ts"], "days_left": c["days_left"], "sent": sent_by_contract.get(c["id"], []),
+                          "action": {"type": "renew", "contract_id": c["id"], "contract": c}})
+        for t in self.cmms.tickets(status="open", now=now):
+            sla = t["sla"]
+            overdue = "overdue" in (sla["response"]["state"], sla["resolution"]["state"])
+            items.append({"id": f"ticket:{t['id']}", "type": "breakdown", "severity": "critical" if t["impact"] == "down" or overdue else "warning",
+                          "asset_id": t["asset_id"], "asset_name": t["asset"]["name"], "location": t["asset"]["location"],
+                          "title": t["title"], "detail": f"{t['id']} · {t['status_label']} · "
+                          f"{(sla['assignee'] or {}).get('name') or 'Unassigned'}" + (" · SLA missed, escalated" if overdue else ""),
+                          "due": t["opened_at"], "days_left": None, "sent": [], "ticket": {"id": t["id"], "impact": t["impact"], "status": t["status"]},
+                          "action": {"type": "ticket", "ticket_id": t["id"]}})
+        for i in items:
+            i["drilldown"] = f"#/lift/{i['asset_id']}" if i["asset_id"] in LIFT_BY_ID else None    # only lifts open a drill-down
+        rank = {"critical": 0, "warning": 1, "info": 2}
+        items.sort(key=lambda i: (rank[i["severity"]], i["days_left"] if i["days_left"] is not None else -9999))
+        count = lambda ty: sum(1 for i in items if i["type"] == ty)  # noqa: E731
+        return {"items": items, "kpis": {
+            "critical": sum(1 for i in items if i["severity"] == "critical"), "warning": sum(1 for i in items if i["severity"] == "warning"),
+            "service_overdue": sum(1 for i in items if i["type"] == "service_due" and i["days_left"] < 0),
+            "service_due": count("service_due"), "contracts": count("contract_renewal"), "breakdowns": count("breakdown")}}
+
+    # ------------------------------------------------------------ one-call counts for the flow bar and sidebar badges
+    def summary(self, now=None):
+        now = now or time.time()
+        eq = self.equipment(now)["kpis"]
+        pl = self.planning(now)["kpis"]
+        rem = self.reminders(now)["kpis"]
+        week_ago = now - 30 * DAY
+        spend = self.db.one("SELECT COALESCE(SUM(cost), 0) s FROM service_log WHERE ts > ? AND kind != 'Contract renewed'", (week_ago,))["s"]
+        return {"register": {"items": eq["items"], "units": eq["units"], "iot": eq["iot"], "down": eq["down"]},
+                "planning": {"overdue": pl["overdue"], "due_soon": pl["due_soon"], "next_30": pl["next_30"], "total": pl["total"]},
+                "alerts": {"critical": rem["critical"], "warning": rem["warning"], "contracts": rem["contracts"]},
+                "completion": {"breakdowns": rem["breakdowns"], "planned": pl["overdue"] + pl["due_soon"],
+                               "completed_30d": pl["completed_30d"], "spend_30d": spend}}
+
+    @staticmethod
+    def _ddmmm(ts):
+        return time.strftime("%d %b", time.gmtime(ts + IST_OFFSET))

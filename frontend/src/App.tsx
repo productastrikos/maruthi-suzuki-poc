@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
 import { usePoll, type Any } from './api'
-import { IBell, ICpu, IGrid, ILift, ITicket, IWrench, IUsers } from './icons'
+import { FlowCtx } from './flow'
+import { ICpu, IGrid, ILift, ITicket, IUsers, IPlus } from './icons'
+import { can, loadRole, ROLE_BY_ID, ROLES, saveRole, type RoleId } from './roles'
 import CommandCenter from './pages/CommandCenter'
 import LiftDetail from './pages/LiftDetail'
 import Alerts from './pages/Alerts'
 import Devices from './pages/Devices'
 import Tickets from './pages/Tickets'
 import TicketDetail from './pages/TicketDetail'
-import Assets from './pages/Assets'
-import AssetDetail from './pages/AssetDetail'
+import Equipment from './pages/Equipment'
+import Planning from './pages/Planning'
+import ServiceRecords from './pages/ServiceRecords'
 import Vendors from './pages/Vendors'
 import QrReport from './pages/QrReport'
+import Network from './pages/Network'
+import DealerView from './pages/DealerView'
+import Onboarding from './pages/Onboarding'
+import Login from './pages/Login'
+import Tablet from './pages/tablet/Tablet'
 
 function useHash() {
   const [hash, setHash] = useState(window.location.hash || '#/')
@@ -25,44 +33,74 @@ function useHash() {
   return hash
 }
 
+function IMap({ size = 16 }: { size?: number }) {
+  return (<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+    <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></svg>)
+}
+
 export default function App() {
   const hash = useHash()
+  const [role, setRoleState] = useState<RoleId>(loadRole())
+  const setRole = (r: RoleId) => { saveRole(r); setRoleState(r); window.location.hash = ROLE_BY_ID[r].home }
+  // first visit without a link: start at the role's home (the workshop starts at step 1 of the maintenance flow)
+  useEffect(() => { if (!window.location.hash) window.location.replace(ROLE_BY_ID[loadRole()].home) }, [])
   const overview = usePoll<Any>('/api/v1/overview', 2000)
   const tsum = usePoll<Any>('/api/v1/tickets/summary', 10000)
-  const amc = usePoll<Any>('/api/v1/amc', 30000)
+  const flow = usePoll<Any>('/api/v1/flow/summary', 10000)
+  const reloadFlow = flow.reload
+  const reloadTickets = tsum.reload
+  useEffect(() => {
+    const refresh = () => { reloadFlow(); reloadTickets() }
+    window.addEventListener('iems:changed', refresh)
+    return () => window.removeEventListener('iems:changed', refresh)
+  }, [reloadFlow, reloadTickets])
   const [, setTick] = useState(0)
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 1000)
     return () => clearInterval(id)
   }, [])
 
-  const parts = hash.replace(/^#\/?/, '').split('/')
+  const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/')
   const route = parts[0] || ''
   const k = overview.data?.kpis
 
-  // QR landing page is a standalone mobile screen
+  // standalone screens
   if (route === 'report' && parts[1]) return <QrReport assetId={parts[1]} />
+  if (route === 'tablet') return <Tablet screen={parts[1] || 'home'} step={Number(parts[2] || 1)} />
+  if (route === 'login') return <Login onPick={setRole} />
 
-  let title = 'Command Center'
+  let title = 'Two-Post Lifts · Drill-down'
   let page = <CommandCenter overview={overview.data} />
-  if (route === 'lift' && parts[1]) {
-    title = 'Lift Detail'
+  if (route === 'network') {
+    title = role === 'ro' ? 'Regional View' : 'National View'
+    page = <Network key={hash} initialRegion={role === 'ro' ? 'South' : parts[1] || ''} initialDealer={parts[2] || ''} roleLabel={role} />
+  } else if (route === 'dealer' && parts[1]) {
+    title = 'Dealer View'
+    page = <DealerView dealerId={parts[1]} showBack={role === 'ho' || role === 'ro'} />
+  } else if (route === 'onboarding') {
+    title = 'Onboarding'
+    page = <Onboarding step={Number(parts[1] || 1)} />
+  } else if (route === 'lift' && parts[1]) {
+    title = 'Two-Post Lift · Drill-down'
     page = <LiftDetail liftId={parts[1]} />
+  } else if (route === 'equipment' || route === 'assets' || route === 'asset') {
+    title = 'Workshop · Equipment Register'
+    page = <Equipment overview={overview.data} />
+  } else if (route === 'planning') {
+    title = 'Workshop · Service Dues & Planning'
+    page = <Planning />
   } else if (route === 'alerts') {
-    title = 'Lift Alerts'
+    title = 'Workshop · Alerts & Reminders'
     page = <Alerts />
+  } else if (route === 'service') {
+    title = 'Workshop · Service Completion & Proof'
+    page = <ServiceRecords />
   } else if (route === 'tickets') {
     title = 'Breakdown Tickets'
     page = <Tickets />
   } else if (route === 'ticket' && parts[1]) {
     title = 'Breakdown Ticket'
     page = <TicketDetail ticketId={parts[1]} />
-  } else if (route === 'assets') {
-    title = 'Assets & AMC'
-    page = <Assets />
-  } else if (route === 'asset' && parts[1]) {
-    title = 'Asset Detail'
-    page = <AssetDetail assetId={parts[1]} />
   } else if (route === 'vendors') {
     title = 'Vendors & SLA'
     page = <Vendors />
@@ -71,7 +109,14 @@ export default function App() {
     page = <Devices />
   }
   const firstLift = overview.data?.lifts?.find((l: Any) => l.status === 'down')?.id ?? 'GF-L01'
-  const amcDue = amc.data ? amc.data.kpis.due_90d + amc.data.kpis.overdue : 0
+  const R = ROLE_BY_ID[role]
+  const F = flow.data
+  const iotCritical = k?.alerts_critical ?? 0
+  const alertBadge = (F?.alerts.critical ?? 0) + iotCritical
+  const item = (href: string, active: boolean, icon: React.ReactNode, label: string, badge?: React.ReactNode) => (
+    <a className={`nav-item ${active ? 'active' : ''}`} href={href} aria-current={active ? 'page' : undefined}>{icon} {label}{badge}</a>
+  )
+  const step = (n: number) => <span className="nav-n">{n}</span>
 
   return (
     <div className="shell">
@@ -81,33 +126,45 @@ export default function App() {
           <div className="brand-title">Intelligent Equipment<br />Management System</div>
         </div>
         <nav className="nav">
-          <div className="nav-section">OVERVIEW</div>
-          <a className={`nav-item ${route === '' ? 'active' : ''}`} href="#/"><IGrid /> Command Center</a>
-          <div className="nav-section">TWO-POST LIFTS</div>
-          <a className={`nav-item ${route === 'lift' ? 'active' : ''}`} href={`#/lift/${route === 'lift' ? parts[1] : firstLift}`}><ILift /> Lift Detail</a>
-          <a className={`nav-item ${route === 'alerts' ? 'active' : ''}`} href="#/alerts">
-            <IBell /> Lift Alerts
-            {k && k.alerts_critical > 0 && <span className="badge b-red">{k.alerts_critical}</span>}
-          </a>
-          <div className="nav-section">MAINTENANCE</div>
-          <a className={`nav-item ${route === 'tickets' || route === 'ticket' ? 'active' : ''}`} href="#/tickets">
-            <ITicket /> Breakdown Tickets
-            {tsum.data?.open > 0 && <span className="badge b-red">{tsum.data.open}</span>}
-          </a>
-          <a className={`nav-item ${route === 'assets' || route === 'asset' ? 'active' : ''}`} href="#/assets">
-            <IWrench /> Assets &amp; AMC
-            {amcDue > 0 && <span className="badge b-amber">{amcDue}</span>}
-          </a>
-          <a className={`nav-item ${route === 'vendors' ? 'active' : ''}`} href="#/vendors"><IUsers /> Vendors &amp; SLA</a>
-          <div className="nav-section">PLATFORM</div>
-          <a className={`nav-item ${route === 'devices' ? 'active' : ''}`} href="#/devices"><ICpu /> Sensors &amp; APIs</a>
+          {(can(role, 'network') || role === 'dealer') && <div className="nav-section">OVERVIEW</div>}
+          {can(role, 'network') && item(role === 'ro' ? '#/network/South' : '#/network', route === 'network', <IMap />, role === 'ro' ? 'Region Map' : 'India Network Map')}
+          {can(role, 'dealer') && item('#/dealer/KAL', route === 'dealer', <IUsers />, role === 'dealer' ? 'My Workshops' : 'Dealer View')}
+          <div className="nav-section">WORKSHOP MAINTENANCE FLOW</div>
+          {item('#/equipment', ['equipment', 'assets', 'asset'].includes(route), step(1), 'Register equipment')}
+          {item('#/planning', route === 'planning', step(2), 'Service dues & planning',
+            F?.planning.overdue > 0 ? <span className="badge b-red">{F.planning.overdue}</span> : F?.planning.due_soon > 0 ? <span className="badge b-amber">{F.planning.due_soon}</span> : null)}
+          {item('#/alerts', route === 'alerts', step(3), 'Alerts & reminders', alertBadge > 0 ? <span className="badge b-red">{alertBadge}</span> : null)}
+          {item('#/service', route === 'service', step(4), 'Service completion & proof',
+            F && F.completion.breakdowns + F.completion.planned > 0 ? <span className="badge b-amber">{F.completion.breakdowns + F.completion.planned}</span> : null)}
+          {item('#/', route === '' || route === 'lift', step(5), 'Equipment drill-down')}
+          {(route === '' || route === 'lift') && (
+            <div className="nav-sub">
+              {item('#/', route === '', <IGrid size={14} />, 'Two-post lifts · Command Center')}
+              {item(`#/lift/${route === 'lift' ? parts[1] : firstLift}`, route === 'lift', <ILift size={14} />, 'Lift detail')}
+            </div>
+          )}
+          <div className="nav-section">TICKETS &amp; VENDORS</div>
+          {item('#/tickets', route === 'tickets' || route === 'ticket', <ITicket />, 'Breakdown Tickets', tsum.data?.open > 0 ? <span className="badge b-red">{tsum.data.open}</span> : null)}
+          {item('#/vendors', route === 'vendors', <IUsers />, 'Vendors & SLA')}
+          {(can(role, 'onboarding') || can(role, 'devices') || can(role, 'tablet')) && <div className="nav-section">ADMIN &amp; APPS</div>}
+          {can(role, 'onboarding') && item('#/onboarding/1', route === 'onboarding', <IPlus />, role === 'dealer' ? 'Add Workshops & Users' : 'Dealer Onboarding')}
+          {can(role, 'tablet') && item('#/tablet', false, <ILift />, 'Technician Tablet App')}
+          {can(role, 'devices') && item('#/devices', route === 'devices', <ICpu />, 'Sensors & APIs')}
         </nav>
       </aside>
       <div className="main">
         <header className="topbar">
           <h1>{title}</h1>
+          <div className="spacer" />
+          <div className="role-chip">
+            <span>Signed in as</span>
+            <select className="role-select" value={role} onChange={(e) => setRole(e.target.value as RoleId)} aria-label="Signed in as">
+              {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label} · {r.who}</option>)}
+            </select>
+          </div>
         </header>
-        <main className="content">{page}</main>
+        <FlowCtx.Provider value={F}><main className="content">{page}</main></FlowCtx.Provider>
+        <div style={{ display: 'none' }}>{R.scope}</div>
       </div>
     </div>
   )

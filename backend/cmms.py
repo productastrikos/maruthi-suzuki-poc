@@ -260,9 +260,18 @@ class CMMS:
         self.db.x(f"UPDATE tickets SET {cols} WHERE id=?", (*sets.values(), tid))
         self.event(tid, status, text, actor, now)
         if status in ("resolved", "closed"):
-            self.db.x("INSERT INTO service_log(asset_id, ts, kind, vendor_id, summary, cost, ticket_id) VALUES(?,?,?,?,?,?,?)",
-                      (t["asset_id"], now, "Breakdown repair", t["assignee_id"] if t["assignee_id"] in VENDOR_BY_ID else None,
-                       f"{t['title']} – {sets.get('action_taken') or t['action_taken'] or 'repaired'}", body.get("cost"), tid))
+            vendor = t["assignee_id"] if t["assignee_id"] in VENDOR_BY_ID else None
+            summary = f"{t['title']} – {sets.get('action_taken') or t['action_taken'] or 'repaired'}"
+            cost = body.get("cost") if body.get("cost") is not None else t["cost"]
+            if self.db.one("SELECT id FROM service_log WHERE ticket_id=? AND kind='Breakdown repair'", (tid,)):
+                self.db.x("UPDATE service_log SET summary=?, cost=?, vendor_id=? WHERE ticket_id=? AND kind='Breakdown repair'",
+                          (summary, cost, vendor, tid))      # resolved -> closed updates the one repair record
+            else:
+                self.db.x("INSERT INTO service_log(asset_id, ts, kind, vendor_id, summary, cost, ticket_id, done_by, source) "
+                          "VALUES(?,?,?,?,?,?,?,?, 'ticket')",
+                          (t["asset_id"], now, "Breakdown repair", vendor, summary, cost, tid, _actor_name(t["assignee_id"])))
+        elif status == "assigned":
+            self.db.x("DELETE FROM service_log WHERE ticket_id=? AND kind='Breakdown repair' AND source='ticket'", (tid,))
         return self.ticket(tid)
 
     def escalation_tick(self, now=None):
@@ -297,6 +306,8 @@ class CMMS:
         now = now or time.time()
         out = []
         for e in EQUIPMENT:
+            if e.get("retired"):
+                continue
             c = self._contract_view(self.current_contract(e["id"]), now)
             open_t = self.db.q("SELECT id, title, status, impact, priority FROM tickets WHERE asset_id=? AND status IN "
                                "('open','assigned','in_progress','waiting_parts')", (e["id"],))
@@ -356,7 +367,7 @@ class CMMS:
         active = [c for c in current if c["status"] == "active" and c["days_left"] >= 0]
         return {
             "kpis": {
-                "covered": len(active), "equipment_total": len(EQUIPMENT),
+                "covered": len(active), "equipment_total": sum(1 for e in EQUIPMENT if not e.get("retired")),
                 "due_90d": sum(1 for c in current if 0 <= c["days_left"] <= 90),
                 "overdue": sum(1 for c in current if c["days_left"] < 0),
                 "on_time_pct_12m": round(sum(1 for j in judged if j["on_time"]) / len(judged) * 100) if judged else None,

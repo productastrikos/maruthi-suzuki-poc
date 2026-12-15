@@ -8,8 +8,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from shared.registry import (DEVICE_API_KEY, IST, LIFT_BY_ID, LIFT_SPEC, LIFTS, REVENUE_PER_BAY_HOUR, SENSOR_TYPES,
@@ -20,11 +21,14 @@ from .analytics import Analytics, compute_baselines
 from .cmms import CMMS
 from .db import Database
 from .engine import Engine
+from .planner import Planner
 
 db = Database()
 engine: Optional[Engine] = None
 analytics: Optional[Analytics] = None
 cmms = CMMS(db)
+planner = Planner(db, cmms)
+MAX_BODY_BYTES = 40 * 1024 * 1024      # a service completion carries its proof documents (base64) in one request
 _reset_lock = threading.Lock()
 
 # Re-anchor the demo history once a day (IST hour, -1 = off) so dates on a long-running server stay current.
@@ -33,7 +37,7 @@ DAILY_RESET_HOUR = int(os.environ.get("DAILY_RESET_HOUR", "3"))
 
 def reset_demo_data():
     """Reload fresh history in-process (same as a restart, without dropping the API)."""
-    global db, engine, analytics, cmms
+    global db, engine, analytics, cmms, planner
     from .seed import seed
     with _reset_lock:
         db.conn.close()
@@ -44,6 +48,7 @@ def reset_demo_data():
         engine = Engine(db)
         analytics = Analytics(engine)
         cmms = CMMS(db)
+        planner = Planner(db, cmms)
     print("demo history re-anchored", datetime.now(IST).isoformat(timespec="seconds"), flush=True)
 
 
@@ -88,6 +93,13 @@ TAGS = [
 app = FastAPI(title="Astrikos IEMS – Lift Monitoring & Maintenance API", version="1.5.0", lifespan=lifespan, openapi_tags=TAGS,
               description="Two-post lift telemetry, condition monitoring and breakdown workflow for MSIL dealer workshops.")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def limit_body(request: Request, call_next):
+    if int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
+        return JSONResponse({"detail": "Upload too large (max 40 MB per request)"}, status_code=413)
+    return await call_next(request)
 
 
 def device_auth(x_device_key: str = Header(..., alias="X-Device-Key")):
@@ -266,6 +278,7 @@ def get_ticket(ticket_id: str):
     t = cmms.ticket(ticket_id)
     if not t:
         raise HTTPException(404, "ticket not found")
+    t["proofs"] = planner.proofs("ticket", ticket_id)
     return t
 
 
@@ -305,12 +318,103 @@ def comment_ticket(ticket_id: str, body: dict = Body(...)):
 @app.post("/api/v1/tickets/{ticket_id}/status", tags=["Maintenance"])
 def ticket_status(ticket_id: str, body: dict = Body(...)):
     try:
-        t = cmms.set_status(ticket_id, body.get("status"), body)
+        t = planner.resolve_ticket(ticket_id, body.get("status"), body)     # resolving needs proof of the repair
     except ValueError as e:
         raise HTTPException(422, str(e))
     if body.get("status") in ("resolved", "closed"):
         _resolve_lift_alerts(t["asset_id"])
+    t["proofs"] = planner.proofs("ticket", ticket_id)
     return t
+
+
+def _422(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+# ---- workshop maintenance flow: 1 register -> 2 service dues & planning -> 3 alerts & reminders -> 4 completion with proof
+# ---- (5: only the two-post lift has a drill-down; every other equipment is managed from the register list)
+@app.get("/api/v1/equipment", tags=["Maintenance"], summary="Equipment register with status, next service and drill-down link")
+def list_equipment(include_retired: bool = False):
+    return planner.equipment(include_retired=include_retired)
+
+
+@app.post("/api/v1/equipment", tags=["Maintenance"], status_code=201, summary="Register new equipment (with its maintenance plan)")
+def register_equipment(body: dict = Body(...)):
+    return _422(planner.register_equipment, body)
+
+
+@app.patch("/api/v1/equipment/{equipment_id}", tags=["Maintenance"], summary="Update an equipment record")
+def update_equipment(equipment_id: str, body: dict = Body(...)):
+    return _422(planner.update_equipment, equipment_id, body)
+
+
+@app.post("/api/v1/equipment/{equipment_id}/retire", tags=["Maintenance"], summary="Remove equipment from the active register")
+def retire_equipment(equipment_id: str, body: dict = Body(default={})):
+    return _422(planner.retire_equipment, equipment_id, body.get("reason"))
+
+
+@app.get("/api/v1/flow/summary", tags=["Maintenance"], summary="Counts for each step of the maintenance flow")
+def flow_summary():
+    return planner.summary()
+
+
+@app.get("/api/v1/planning", tags=["Maintenance"], summary="Planned maintenance with next due dates")
+def planning():
+    return planner.planning()
+
+
+@app.get("/api/v1/equipment/{equipment_id}/plans", tags=["Maintenance"])
+def equipment_plans(equipment_id: str):
+    return planner._plan_views(time.time(), asset_id=equipment_id)
+
+
+@app.post("/api/v1/plans", tags=["Maintenance"], status_code=201, summary="Add a planned task to an equipment")
+def add_plan(body: dict = Body(...)):
+    return _422(planner.add_plan, body.get("asset_id"), body)
+
+
+@app.patch("/api/v1/plans/{plan_id}", tags=["Maintenance"], summary="Edit or reschedule a planned task")
+def update_plan(plan_id: str, body: dict = Body(...)):
+    return _422(planner.update_plan, plan_id, body)
+
+
+@app.delete("/api/v1/plans/{plan_id}", tags=["Maintenance"])
+def delete_plan(plan_id: str):
+    return _422(planner.delete_plan, plan_id)
+
+
+@app.get("/api/v1/reminders", tags=["Maintenance"], summary="Service-due, contract and breakdown reminders")
+def reminders():
+    return planner.reminders()
+
+
+@app.post("/api/v1/service/complete", tags=["Maintenance"], status_code=201,
+          summary="Record a completed service; at least one proof document (invoice, report, photo) is mandatory")
+def complete_service(body: dict = Body(...)):
+    return _422(planner.complete, body)
+
+
+@app.get("/api/v1/service/records", tags=["Maintenance"], summary="Completed services with their proof documents")
+def service_records(asset_id: Optional[str] = None, kind: Optional[str] = None, limit: int = Query(300, ge=1, le=1000)):
+    return planner.records(asset_id=asset_id, kind=kind, limit=limit)
+
+
+@app.get("/api/v1/service/awaiting", tags=["Maintenance"], summary="Open breakdowns and due planned tasks awaiting completion")
+def service_awaiting():
+    return planner.awaiting()
+
+
+@app.get("/api/v1/proofs/{proof_id}/file", tags=["Maintenance"], summary="Download a proof document")
+def proof_file(proof_id: str):
+    hit = planner.proof_file(proof_id)
+    if not hit:
+        raise HTTPException(404, "document not found")
+    path, row = hit
+    return FileResponse(path, media_type=row["mime"], filename=row["filename"], content_disposition_type="inline",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/api/v1/assets", tags=["Maintenance"])
@@ -371,7 +475,10 @@ def close_ticket(ticket_id: str, body: dict = Body(default={})):
     if not t:
         raise HTTPException(404, "ticket not found")
     if t["status"] != "closed":
-        t = cmms.set_status(ticket_id, "closed", body)
+        try:
+            t = planner.resolve_ticket(ticket_id, "closed", body)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
         _resolve_lift_alerts(t["asset_id"])
     return t
 

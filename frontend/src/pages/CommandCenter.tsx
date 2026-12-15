@@ -2,6 +2,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, 
 import { usePoll, type Any } from '../api'
 import { AlertList, DownCard, KpiCard } from '../components'
 import { duration, healthTone, inrShort, num, STATUS_LABEL, timeIST } from '../format'
+import { FlowBar } from '../flow'
 import { IActivity, IBell, IClock, IGauge, ILift, IRupee, IWrench } from '../icons'
 
 function Bay({ l }: { l: Any }) {
@@ -50,10 +51,11 @@ export default function CommandCenter({ overview }: { overview: Any }) {
 
   return (
     <>
+      <FlowBar step={5} />
       <div className="page-head">
         <div>
-          <h2>Command Center</h2>
-          <div className="sub">18 two-post lifts · availability, downtime, utilisation &amp; condition at a glance</div>
+          <h2>Two-Post Lifts · Command Center</h2>
+          <div className="sub">The one equipment with a live drill-down so far: 18 lifts · availability, downtime, utilisation &amp; condition · <a href="#/equipment">back to the equipment register</a></div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <span className="pill-count">{k.gateways_online}/{k.gateways_total} GATEWAYS ONLINE</span>

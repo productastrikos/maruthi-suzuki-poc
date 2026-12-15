@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Area, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { postJSON, usePoll, type Any } from '../api'
+import { usePoll, type Any } from '../api'
 import { AlertList, HealthRing, SevBadge, StatusPill } from '../components'
 import { ago, clock, dateIST, dateTimeIST, duration, inr, num, timeIST } from '../format'
 import { IBack, ISpark } from '../icons'
+import { ResolveTicketModal, ServicePanel } from '../serviceUi'
 
 const axis = { tick: { fontSize: 11, fill: '#8a93a3' }, tickLine: false }
 
@@ -18,14 +19,9 @@ function Tile({ lbl, val, unit, sub, tone }: { lbl: string; val: React.ReactNode
 }
 
 function RootCause({ t, onClosed }: { t: Any; onClosed: () => void }) {
-  const [busy, setBusy] = useState(false)
+  const [resolving, setResolving] = useState(false)
   const since = Date.now() / 1000 - t.opened_at
   const warnedDays = t.first_warning_at ? Math.round((t.opened_at - t.first_warning_at) / 86400) : null
-  const close = async () => {
-    if (!confirm(`Close ${t.id} and return ${t.lift_id} to service?`)) return
-    setBusy(true)
-    try { await postJSON(`/api/v1/tickets/${t.id}/close`, {}) } finally { setBusy(false); onClosed() }
-  }
   return (
     <div className="card rc" style={{ marginBottom: 14 }}>
       <div className="card-head">
@@ -42,7 +38,7 @@ function RootCause({ t, onClosed }: { t: Any; onClosed: () => void }) {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <a className="btn" href={`#/ticket/${t.id}`}>Open ticket</a>
-          <button className="btn btn-primary" disabled={busy} onClick={close}>Mark repaired &amp; close</button>
+          <button className="btn btn-primary" onClick={() => setResolving(true)}>Resolve with proof</button>
         </div>
       </div>
       <div className="rc-grid">
@@ -68,6 +64,7 @@ function RootCause({ t, onClosed }: { t: Any; onClosed: () => void }) {
             <div className="card-sub">{t.assignee?.type === 'vendor' ? 'Vendor' : t.assignee?.detail}</div></div>
         </div>
       </div>
+      {resolving && <ResolveTicketModal ticket={t} onClose={() => setResolving(false)} onDone={() => { setResolving(false); onClosed() }} />}
     </div>
   )
 }
@@ -89,7 +86,10 @@ export default function LiftDetail({ liftId }: { liftId: string }) {
 
   return (
     <>
-      <div style={{ marginBottom: 10 }}><a href="#/" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><IBack size={14} /> Command Center</a></div>
+      <div style={{ marginBottom: 10, display: 'flex', gap: 14 }}>
+        <a href="#/equipment" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><IBack size={14} /> Equipment register</a>
+        <a href="#/" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><IBack size={14} /> All two-post lifts</a>
+      </div>
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="lift-head">
           <HealthRing value={x.health.score} />
@@ -148,6 +148,8 @@ export default function LiftDetail({ liftId }: { liftId: string }) {
         <Tile lbl="Oil" val={L.oil_level_ok ? 'Level OK' : 'LOW'} tone={L.oil_level_ok ? 'good' : 'bad'}
           sub={L.oil_probe_fault ? 'Temp probe: open circuit' : `Temperature ${num(L.oil_temp_c, 1)} °C`} />
       </div>
+
+      <ServicePanel assetId={x.lift.id} assetName={`2-Post Lift ${x.lift.id}`} />
 
       <div className="grid row-charts" style={{ marginTop: 0, marginBottom: 14 }}>
         <div className="card">

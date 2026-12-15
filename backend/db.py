@@ -100,9 +100,54 @@ CREATE TABLE IF NOT EXISTS service_log (
     summary TEXT,
     cost REAL,
     ticket_id TEXT,
-    contract_id TEXT
+    contract_id TEXT,
+    uid TEXT,
+    plan_id TEXT,
+    done_by TEXT,
+    notes TEXT,
+    source TEXT DEFAULT 'seed'
 );
 CREATE INDEX IF NOT EXISTS ix_service_asset ON service_log(asset_id, ts);
+
+-- Equipment registered or edited in the dashboard (kept across demo re-seeds, see planner.py)
+CREATE TABLE IF NOT EXISTS equipment_reg (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at REAL,
+    updated_at REAL
+);
+
+-- Planned maintenance tasks per equipment; the next due date follows the last completed service
+CREATE TABLE IF NOT EXISTS service_plans (
+    id TEXT PRIMARY KEY,
+    asset_id TEXT NOT NULL,
+    task TEXT NOT NULL,
+    every_days INTEGER NOT NULL,
+    remind_days INTEGER NOT NULL DEFAULT 7,
+    first_due REAL NOT NULL,
+    due_override REAL,
+    vendor_id TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    source TEXT NOT NULL DEFAULT 'seed',
+    created_at REAL
+);
+CREATE INDEX IF NOT EXISTS ix_plans_asset ON service_plans(asset_id);
+
+-- Documents (invoices, service reports, photos, certificates) that prove a service was done
+CREATE TABLE IF NOT EXISTS proofs (
+    id TEXT PRIMARY KEY,
+    ref_kind TEXT NOT NULL,
+    ref_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    uploaded_at REAL NOT NULL,
+    uploaded_by TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_proofs_ref ON proofs(ref_kind, ref_id);
 
 CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -137,6 +182,15 @@ class Database:
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
         self.lock = threading.RLock()
+        self._migrate()
+
+    def _migrate(self):
+        """Databases created before the service-planning module lack a few service_log columns."""
+        have = {r["name"] for r in self.q("PRAGMA table_info(service_log)")}
+        for col, ddl in (("uid", "TEXT"), ("plan_id", "TEXT"), ("done_by", "TEXT"), ("notes", "TEXT"),
+                         ("source", "TEXT DEFAULT 'seed'")):
+            if col not in have:
+                self.x(f"ALTER TABLE service_log ADD COLUMN {col} {ddl}")
 
     def q(self, sql, params=()):
         with self.lock:

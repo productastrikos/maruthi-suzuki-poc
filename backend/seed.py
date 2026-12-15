@@ -13,6 +13,7 @@ from shared.registry import IST, LIFT_IDS, WORK_END_H, WORK_START_H
 
 from .analytics import DAY, compute_baselines, day_start
 from .db import DB_PATH, Database
+from .planner import export_user_data, import_user_data, seed_plans, seed_samples
 
 RNG_SEED = 20261202
 
@@ -224,6 +225,7 @@ PM_TEXT = {
 
 def seed(now=None, backlog_minutes=20, verbose=True):
     now = now or time.time()
+    carried = export_user_data(DB_PATH)       # equipment, plans and completed services users created stay across re-seeds
     for suffix in ("", "-wal", "-shm"):
         p = DB_PATH.with_name(DB_PATH.name + suffix)
         if p.exists():
@@ -619,6 +621,9 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     alerts.sort(key=lambda a: a[1])
     db.many("INSERT INTO alerts(lift_id, ts, severity, type, source, title, detail, status, ticket_id, cleared_at) "
             "VALUES(?,?,?,?,?,?,?,?,?,?)", alerts)
+    seed_plans(db, now)
+    seed_samples(db, now, tickets)
+    import_user_data(db, carried)
     db.set_meta("history_until", cutoff)
     db.set_meta("gateway_last_seen", {"FF-L09": {"ts": offline_l09, "gateway": {
         "fw": "2.4.1", "uptime_s": 1640212, "network": "4G", "rssi_dbm": -73, "queue_depth": 0, "modbus_errors": 2,

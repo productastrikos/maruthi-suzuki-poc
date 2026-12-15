@@ -1,0 +1,223 @@
+import { useEffect, useMemo, useState } from 'react'
+import { deleteJSON, getJSON, patchJSON, postJSON, usePoll, type Any } from '../api'
+import { ContractsPanel, RenewModal } from '../contracts'
+import { KpiCard } from '../components'
+import { FlowBar, notifyChanged } from '../flow'
+import { dateYIST } from '../format'
+import { IAlert, ICalendar, IClock, IPlus, IWrench } from '../icons'
+import { Modal } from '../maint'
+import { CompleteServiceModal, DueBadge, isoToTs, todayISO, tsToIso } from '../serviceUi'
+import { remindFor } from '../data/master'
+import { addDays, Freq } from './EquipmentForm'
+
+const STATES: [string, string][] = [['', 'All'], ['overdue', 'Overdue'], ['due_soon', 'Due soon'], ['upcoming', 'Next 30 days'], ['scheduled', 'Later']]
+
+// ------------------------------------------------------------------ add / edit / reschedule a planned task
+export function PlanTaskModal({ plan, onClose, onDone }: { plan: Any | null; onClose: () => void; onDone: () => void }) {
+  const editing = !!plan
+  const [items, setItems] = useState<Any[]>([])
+  const [vendors, setVendors] = useState<Any[]>([])
+  const [assetId, setAssetId] = useState<string>(plan?.asset_id ?? '')
+  const [task, setTask] = useState<string>(plan?.task ?? '')
+  const [every, setEvery] = useState<number>(plan?.every_days ?? 90)
+  const [remind, setRemind] = useState<number>(plan?.remind_days ?? 7)
+  const [due, setDue] = useState<string>(plan ? tsToIso(plan.due) : addDays(todayISO(), 30))
+  const [vendor, setVendor] = useState<string>(plan?.vendor_id ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    getJSON('/api/v1/equipment').then((r: Any) => setItems(r.items.filter((i: Any) => !i.retired))).catch(() => undefined)
+    getJSON('/api/v1/assignees').then((o: Any[]) => setVendors(o.filter((x) => x.type === 'vendor'))).catch(() => undefined)
+  }, [])
+  const save = async () => {
+    setBusy(true); setErr('')
+    try {
+      const body = { task: task.trim(), every_days: every, remind_days: remind, vendor_id: vendor || null,
+        ...(!editing || due !== tsToIso(plan!.due) ? { due_on: isoToTs(due) } : {}) }
+      if (editing) await patchJSON(`/api/v1/plans/${plan!.id}`, body)
+      else await postJSON('/api/v1/plans', { ...body, asset_id: assetId })
+      onDone(); notifyChanged(); onClose()
+    } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
+  }
+  const remove = async () => {
+    if (!confirm('Remove this planned task? Its past service records stay on file.')) return
+    setBusy(true)
+    try { await deleteJSON(`/api/v1/plans/${plan!.id}`); onDone(); notifyChanged(); onClose() } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
+  }
+  return (
+    <Modal title={editing ? 'Edit planned task' : 'Add planned task'} sub={editing ? `${plan.asset.name}` : 'Schedule a recurring service for an equipment'} onClose={onClose}
+      footer={<>
+        {editing && <button className="btn" style={{ color: 'var(--red)', marginRight: 'auto' }} disabled={busy} onClick={remove}>Remove task</button>}
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy || !task.trim() || (!editing && !assetId)} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      {!editing && (
+        <div className="field"><label>Equipment</label>
+          <select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
+            <option value="">Select equipment…</option>
+            {items.map((i) => <option key={i.id} value={i.id}>{i.name}{i.iot ? '' : ` · ${i.location}`}</option>)}
+          </select></div>
+      )}
+      <div className="field"><label>Task</label><input value={task} maxLength={200} placeholder="e.g. Oil and filter service" onChange={(e) => setTask(e.target.value)} /></div>
+      <div className="field-row">
+        <div className="field"><label>Repeats</label><Freq days={every} onChange={(d) => { setEvery(d); setRemind(remindFor(d)) }} /></div>
+        <div className="field"><label>Remind (days before)</label><input type="number" min={0} max={365} value={remind} onChange={(e) => setRemind(Number(e.target.value) || 0)} /></div>
+      </div>
+      <div className="field-row">
+        <div className="field"><label>{editing ? 'Next due (change to reschedule)' : 'First due'}</label><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></div>
+        <div className="field"><label>Done by</label>
+          <select value={vendor} onChange={(e) => setVendor(e.target.value)}>
+            <option value="">In-house team</option>{vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
+      </div>
+      {editing && <div className="hint">After a service is marked done, the next due date moves forward by the repeat interval automatically.</div>}
+      {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
+    </Modal>
+  )
+}
+
+// ------------------------------------------------------------------ month calendar of planned services
+function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void }) {
+  const t = todayISO()
+  const [ym, setYm] = useState<[number, number]>([Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1])
+  const [y, m] = ym
+  const first = new Date(Date.UTC(y, m, 1))
+  const lead = (first.getUTCDay() + 6) % 7
+  const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+  const byDay = useMemo(() => {
+    const map: Record<string, Any[]> = {}
+    items.forEach((p) => { const k = tsToIso(p.due); (map[k] ||= []).push(p) })
+    return map
+  }, [items])
+  const overdue = items.filter((p) => p.state === 'overdue')
+  const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)]
+  while (cells.length % 7) cells.push(null)
+  const shift = (d: number) => setYm(([yy, mm]) => { const x = new Date(Date.UTC(yy, mm + d, 1)); return [x.getUTCFullYear(), x.getUTCMonth()] })
+  return (
+    <div>
+      <div className="card-head">
+        <div><div className="card-title">{first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</div>
+          <div className="card-sub">Click a task to mark it done · red = overdue, amber = due soon</div></div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button className="btn btn-sm" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+          <button className="btn btn-sm" onClick={() => setYm([Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1])}>Today</button>
+          <button className="btn btn-sm" onClick={() => shift(1)} aria-label="Next month">›</button>
+        </div>
+      </div>
+      {overdue.length > 0 && (
+        <div className="overdue-strip"><b className="tone-bad">{overdue.length} overdue</b>
+          {overdue.slice(0, 8).map((p) => <button key={p.id} className="cal-chip over" onClick={() => onPick(p)} title={p.task}>{p.asset.name.replace('2-Post Lift ', '')}: {p.task}</button>)}
+          {overdue.length > 8 && <span className="card-sub">+{overdue.length - 8} more in the schedule</span>}</div>
+      )}
+      <div className="cal">
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="cal-h">{d}</div>)}
+        {cells.map((d, i) => {
+          const iso = d ? `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}` : ''
+          const list = d ? byDay[iso] || [] : []
+          return (
+            <div key={i} className={`cal-d ${d ? '' : 'pad'} ${iso === t ? 'today' : ''}`}>
+              {d && <span className="cal-n">{d}</span>}
+              {list.slice(0, 3).map((p) => (
+                <button key={p.id} className={`cal-chip ${p.state === 'overdue' ? 'over' : p.state === 'due_soon' ? 'soon' : ''}`} onClick={() => onPick(p)} title={`${p.asset.name}: ${p.task}`}>
+                  {p.asset.name.replace('2-Post Lift ', '')}: {p.task}
+                </button>))}
+              {list.length > 3 && <span className="card-sub">+{list.length - 3} more</span>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export default function Planning() {
+  const plan = usePoll<Any>('/api/v1/planning', 10000)
+  const amc = usePoll<Any>('/api/v1/amc', 15000)
+  const [tab, setTab] = useState<'schedule' | 'calendar' | 'contracts'>('schedule')
+  const [state, setState] = useState('')
+  const [group, setGroup] = useState('')
+  const [q, setQ] = useState('')
+  const [completing, setCompleting] = useState<Any>(null)
+  const [editing, setEditing] = useState<Any | 'new' | null>(null)
+  const [renew, setRenew] = useState<Any>(null)
+  const items: Any[] = useMemo(() => plan.data?.items ?? [], [plan.data])
+  const groups = useMemo(() => [...new Set(items.map((p) => p.asset.group))], [items])
+  const shown = items.filter((p) => (!state || p.state === state) && (!group || p.asset.group === group)
+    && (!q || `${p.asset.name} ${p.task} ${p.asset.location}`.toLowerCase().includes(q.toLowerCase())))
+  const k = plan.data?.kpis
+  const refresh = () => { plan.reload(); amc.reload() }
+
+  return (
+    <>
+      <FlowBar step={2} />
+      <div className="page-head">
+        <div>
+          <h2>Service Dues &amp; Planning</h2>
+          <div className="sub">Planned maintenance for every equipment · the next due date moves forward each time a service is completed with proof</div>
+        </div>
+        <button className="btn btn-primary" onClick={() => setEditing('new')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Add planned task</button>
+      </div>
+
+      {!k ? <div className="loading">Loading service plan…</div> : (
+        <>
+          <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+            <KpiCard icon={<IAlert />} title="Overdue" value={k.overdue} subs={[{ lbl: 'Equipment', val: k.equipment_with_overdue }, { lbl: 'Of tasks', val: k.total }]}
+              status={k.overdue ? { text: 'ACT NOW', tone: 'bad' } : { text: 'NONE OVERDUE', tone: 'good' }} />
+            <KpiCard icon={<IClock />} title="Due Soon" value={k.due_soon} subs={[{ lbl: 'Reminder window', val: 'per task' }, { lbl: 'Next 30 d', val: k.next_30 }]}
+              status={k.due_soon ? { text: 'REMINDERS SENT', tone: 'warn' } : { text: 'NOTHING SOON', tone: 'good' }} link="#/alerts" />
+            <KpiCard icon={<ICalendar />} title="Planned Tasks" value={k.total} subs={[{ lbl: 'Later than 30 d', val: k.scheduled }, { lbl: 'Contracts', val: amc.data?.contracts.length ?? '–' }]}
+              status={{ text: 'ALL EQUIPMENT', tone: 'muted' }} />
+            <KpiCard icon={<IWrench />} title="Completed · 30 days" value={k.completed_30d} subs={[{ lbl: 'With proof', val: 'required' }]}
+              status={{ text: 'SEE SERVICE RECORDS', tone: 'muted' }} link="#/service" />
+          </div>
+
+          <div className="card">
+            <div className="card-head">
+              <div className="tabs">
+                {([['schedule', 'Schedule'], ['calendar', 'Calendar'], ['contracts', 'AMC & calibration contracts']] as const).map(([v, l]) => (
+                  <button key={v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>{l}</button>))}
+              </div>
+              {tab === 'schedule' && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <input className="search" placeholder="Search equipment or task…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search service plan" />
+                  <select className="role-select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Equipment group">
+                    <option value="">All groups</option>{groups.map((g) => <option key={g}>{g}</option>)}</select>
+                  <div className="tabs">{STATES.map(([v, l]) => <button key={v} className={`tab ${state === v ? 'active' : ''}`} onClick={() => setState(v)}>{l}</button>)}</div>
+                </div>
+              )}
+            </div>
+            {tab === 'schedule' && (
+              <div className="table-wrap" style={{ marginTop: 10 }}>
+                <table className="t">
+                  <thead><tr><th>Equipment</th><th>Planned task</th><th>Repeats</th><th>Last done</th><th>Next due</th><th>Reminder</th><th>Done by</th><th></th></tr></thead>
+                  <tbody>
+                    {shown.map((p) => (
+                      <tr key={p.id}>
+                        <td>{p.asset.kind === 'lift' ? <a href={`#/lift/${p.asset_id}`}><b>{p.asset.name}</b></a> : <b>{p.asset.name}</b>}<div className="card-sub">{p.asset.location}</div></td>
+                        <td style={{ maxWidth: 300 }}>{p.task}</td>
+                        <td>{p.every_label}</td>
+                        <td>{p.last_done.legacy ? <span className="tone-muted">~{dateYIST(p.last_done.ts)}</span> : <>{dateYIST(p.last_done.ts)}<div className="card-sub">{p.last_done.by}{p.last_done.has_proof ? ' · ✔ proof' : ''}</div></>}</td>
+                        <td>{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} />{p.rescheduled && <div className="card-sub">rescheduled</div>}</td>
+                        <td>{p.remind_days} d before</td>
+                        <td>{p.vendor ?? 'In-house'}</td>
+                        <td><div className="row-actions">
+                          <button className={`btn btn-sm ${p.state === 'overdue' || p.state === 'due_soon' ? 'btn-primary' : ''}`} onClick={() => setCompleting(p)}>Mark done</button>
+                          <button className="btn btn-sm" onClick={() => setEditing(p)}>Edit / reschedule</button>
+                        </div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!shown.length && <div className="empty">Nothing here.</div>}
+              </div>
+            )}
+            {tab === 'calendar' && <div style={{ padding: '0 0 4px' }}><Calendar items={items} onPick={setCompleting} /></div>}
+          </div>
+          {tab === 'contracts' && amc.data && <div style={{ marginTop: 14 }}><ContractsPanel amc={amc.data} onRenew={setRenew} /></div>}
+        </>
+      )}
+
+      {completing && <CompleteServiceModal asset={{ id: completing.asset_id, name: completing.asset.name }} plan={completing} onClose={() => setCompleting(null)} onDone={refresh} />}
+      {editing && <PlanTaskModal plan={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onDone={refresh} />}
+      {renew && <RenewModal c={renew} onClose={() => setRenew(null)} onDone={() => { setRenew(null); refresh() }} />}
+    </>
+  )
+}
