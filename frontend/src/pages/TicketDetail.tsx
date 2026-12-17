@@ -58,7 +58,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             </div>
             <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>{t.title}</div>
             <div className="card-sub" style={{ fontSize: 12.5 }}>
-              {SHOW_IOT && t.asset.kind === 'lift' ? <a href={`#/lift/${t.asset_id}`}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
+              {t.asset.kind === 'lift' ? <a href={SHOW_IOT ? `#/lift/${t.asset_id}` : '#/monitoring'}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
             </div>
             <div className="card-sub">Opened {dateTimeIST(t.opened_at)} by {t.reported_by} · Category {t.category}</div>
           </div>
@@ -101,9 +101,9 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
               {t.parts?.length > 0 && <><span className="k">Parts</span><span>{t.parts.join(' · ')}</span></>}
               {t.cost != null && <><span className="k">Repair cost</span><span>{t.cost ? inr(t.cost) : 'Nil (covered)'}</span></>}
             </div>
-            {SHOW_IOT && t.evidence?.length > 0 && (
+            {t.evidence?.length > 0 && (
               <div style={{ padding: '0 16px 14px' }}>
-                <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)', letterSpacing: '0.05em' }}>SENSOR EVIDENCE</div>
+                <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)', letterSpacing: '0.05em' }}>LIFT MONITORING DATA</div>
                 <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>{t.evidence.map((e: string, i: number) => <li key={i}>{e}</li>)}</ul>
                 {t.first_warning_at && (
                   <div className="warned"><ISpark color="var(--purple)" />

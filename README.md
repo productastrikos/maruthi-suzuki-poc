@@ -42,8 +42,8 @@ at the platform. A real gateway would use the same endpoints and payloads.
 ## Demo data
 
 Kept deliberately calm so every figure can be explained: no overdue maintenance, no equipment down, one open
-breakdown (tyre changer, waiting for a seal kit ordered on a PO), two services due in the next days and one AMC
-renewal coming up. Lift history: four repairs on the two lifts over the last six months (drive belt, contactor,
+breakdown on the tyre changer (waiting for a seal kit ordered on a PO), lift GF-L02 down after a motor overload trip,
+two services due in the next days and one AMC renewal coming up. Lift history: four repairs on the two lifts over the last six months (drive belt, contactor,
 arm lock, limit switch).
 
 ## Workshop maintenance
@@ -58,7 +58,9 @@ drill-down, lift sensor alerts and the Sensors & APIs page) is hidden.
 | **Alerts & reminders** (`#/alerts`) | Service-due reminders (N days before, then overdue notice, then escalation after 7 days), 90/60/30-day contract reminders and open breakdowns. |
 | **Service completion** (`#/service`) | **Mark done** on a due task, or **Resolve** a breakdown ticket. Documents (invoice, delivery challan, PO, service report, photo; PDF, PNG, JPG, WebP, up to 6 MB) can be attached but are optional. The **Documents** tab lists every document on file, including challans and POs uploaded from the tablet. |
 
-The two-post lift drill-down, lift sensor alerts and Sensors & APIs page (IoT) are hidden for now. Build with
+| **Lift monitoring** (`#/monitoring`) | The two two-post lifts: status (in use, idle, down), supply voltage, motor current, power, power factor, arm locks and phase monitor from each lift's energy meter and sensors; motor energy today and this month with cost, energy per cycle against normal, and a 14-day energy chart. GF-L02 is shown down (motor overload trip on a low R-phase supply), with a table of the data behind that status. |
+
+The older detailed lift drill-down, lift sensor alerts and Sensors & APIs page are hidden for now. Build with
 `VITE_SHOW_IOT=1` to show them again. Switch role (HO, RO, dealer, workshop, technician) with **Signed in as** in the top bar.
 
 Also in the maintenance module:

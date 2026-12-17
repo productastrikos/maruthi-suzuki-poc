@@ -32,7 +32,6 @@ from simulator.lift_agent import LiftAgent, Supply  # noqa: E402
 ENDPOINTS = {
     "energy-meter": "/api/v1/telemetry/energy-meter",
     "hydraulic-pressure": "/api/v1/telemetry/hydraulic-pressure",
-    "column-height": "/api/v1/telemetry/column-height",
     "oil-health": "/api/v1/telemetry/oil-health",
     "lock-status": "/api/v1/telemetry/lock-status",
     "phase-monitor": "/api/v1/telemetry/phase-monitor",

@@ -817,7 +817,8 @@ class Planner:
         rem = self.reminders(now)["kpis"]
         week_ago = now - 30 * DAY
         spend = self.db.one("SELECT COALESCE(SUM(cost), 0) s FROM service_log WHERE ts > ? AND kind != 'Contract renewed'", (week_ago,))["s"]
-        return {"register": {"items": eq["items"], "units": eq["units"], "iot": eq["iot"], "down": eq["down"]},
+        lifts_down = sum(1 for i in self._equipment_items(now) if i["kind"] == "lift" and i["status"] == "down")
+        return {"register": {"items": eq["items"], "units": eq["units"], "iot": eq["iot"], "down": eq["down"], "lifts_down": lifts_down},
                 "planning": {"overdue": pl["overdue"], "due_soon": pl["due_soon"], "next_30": pl["next_30"], "total": pl["total"]},
                 "alerts": {"critical": rem["critical"], "warning": rem["warning"], "contracts": rem["contracts"]},
                 "completion": {"breakdowns": rem["breakdowns"], "planned": pl["overdue"] + pl["due_soon"],

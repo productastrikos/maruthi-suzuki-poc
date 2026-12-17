@@ -29,7 +29,7 @@ LIFT_SPEC = {
 
 GATEWAY_MODEL = "WittelB WIN-GW-4G+RS485"
 
-# One row per sensor group fitted on every lift. `count` = physical sensors in the group.
+# One row per sensor group fitted on every lift (screw-drive lift: no hydraulics, no oil). `count` = physical sensors.
 SENSOR_TYPES = [
     {
         "key": "energy_meter",
@@ -41,39 +41,6 @@ SENSOR_TYPES = [
         "interval": "1 s moving / 5 s idle",
         "prefix": "EM",
         "count": 1,
-    },
-    {
-        "key": "hydraulic_pressure",
-        "name": "Hydraulic pressure transmitter",
-        "model": "WIKA 0-250 bar, 4-20 mA",
-        "measures": "Cylinder pressure (bar)",
-        "protocol": "4-20 mA analog",
-        "endpoint": "/api/v1/telemetry/hydraulic-pressure",
-        "interval": "1 s moving / 5 s idle",
-        "prefix": "PT",
-        "count": 1,
-    },
-    {
-        "key": "column_height",
-        "name": "Column height sensors (L/R)",
-        "model": "Ultrasonic range finder, 4-20 mA",
-        "measures": "Carriage height per column (mm)",
-        "protocol": "4-20 mA analog",
-        "endpoint": "/api/v1/telemetry/column-height",
-        "interval": "1 s moving / 5 s idle",
-        "prefix": "US",
-        "count": 2,
-    },
-    {
-        "key": "oil_health",
-        "name": "Oil level switch + oil temperature",
-        "model": "Filpro magnetic float switch + PT100 RTD",
-        "measures": "Tank level OK/LOW, oil temperature",
-        "protocol": "Digital input + RTD",
-        "endpoint": "/api/v1/telemetry/oil-health",
-        "interval": "30 s",
-        "prefix": "OIL",
-        "count": 2,
     },
     {
         "key": "lock_status",

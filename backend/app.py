@@ -127,8 +127,6 @@ def _ingest(kind: str, p: dict):
         engine.on_energy(lid, ts, p["readings"])
     elif kind == "hydraulic-pressure":
         engine.on_pressure(lid, ts, p["readings"])
-    elif kind == "column-height":
-        engine.on_height(lid, ts, p["readings"])
     elif kind == "oil-health":
         engine.on_oil(lid, ts, p["readings"])
     elif kind == "lock-status":
@@ -151,21 +149,14 @@ def post_energy(p: s.EnergyMeterPayload):
 
 
 @app.post("/api/v1/telemetry/hydraulic-pressure", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
-          dependencies=[Depends(device_auth)], summary="Hydraulic pressure transmitter (0-250 bar, 4-20 mA)")
+          dependencies=[Depends(device_auth)], include_in_schema=False)       # not fitted on screw-drive lifts
 def post_pressure(p: s.HydraulicPressurePayload):
     _ingest("hydraulic-pressure", p.model_dump())
     return _accept(p)
 
 
-@app.post("/api/v1/telemetry/column-height", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
-          dependencies=[Depends(device_auth)], summary="Column height sensors, left and right (ultrasonic)")
-def post_height(p: s.ColumnHeightPayload):
-    _ingest("column-height", p.model_dump())
-    return _accept(p)
-
-
 @app.post("/api/v1/telemetry/oil-health", tags=["Device telemetry"], status_code=202, response_model=s.Accepted,
-          dependencies=[Depends(device_auth)], summary="Oil level float switch + PT100 oil temperature")
+          dependencies=[Depends(device_auth)], include_in_schema=False)       # not fitted on screw-drive lifts
 def post_oil(p: s.OilHealthPayload):
     _ingest("oil-health", p.model_dump())
     return _accept(p)
@@ -194,7 +185,7 @@ def post_heartbeat(p: s.GatewayHeartbeat):
 
 _BATCH_MODELS = {
     "energy-meter": s.EnergyMeterPayload, "hydraulic-pressure": s.HydraulicPressurePayload,
-    "column-height": s.ColumnHeightPayload, "oil-health": s.OilHealthPayload,
+    "oil-health": s.OilHealthPayload,
     "lock-status": s.LockStatusPayload, "phase-monitor": s.PhaseMonitorPayload,
     "gateway-heartbeat": s.GatewayHeartbeat,
 }
@@ -225,6 +216,11 @@ def workshop():
     return {"workshop": WORKSHOP, "lifts": LIFTS, "spec": LIFT_SPEC, "sensor_types": SENSOR_TYPES,
             "work_hours": [WORK_START_H, WORK_END_H], "revenue_per_bay_hour": REVENUE_PER_BAY_HOUR,
             "tariff_per_kwh": TARIFF_PER_KWH}
+
+
+@app.get("/api/v1/monitoring/lifts", tags=["Platform"], summary="Two-post lift monitoring: status, energy, and why a lift is down")
+def lift_monitoring():
+    return analytics.monitoring()
 
 
 @app.get("/api/v1/overview", tags=["Platform"])

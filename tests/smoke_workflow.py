@@ -38,7 +38,17 @@ with TestClient(appmod.app) as c:
     check({i["group"] for i in r["items"]} == {"Vehicle lifts", "Workshop machinery"}, "workshop machinery and lifts only")
     lift_text = " ".join(f"{i['model']} {i['plan']['next']['task']}" for i in r["items"] if i["kind"] == "lift").lower()
     check("oil" not in lift_text and "hydraulic" not in lift_text, "nothing about oil on the lifts")
-    check(k["overdue"] == 0 and k["down"] == 0, "calm demo data: nothing overdue, nothing down")
+    check(k["overdue"] == 0 and k["down"] == 1, "calm demo data: nothing overdue, only the one lift down")
+    mon = c.get("/api/v1/monitoring/lifts").json()
+    down = [x for x in mon["lifts"] if x["status"] == "down"]
+    check(len(mon["lifts"]) == 2 and len(down) == 1 and down[0]["id"] == "GF-L02", "monitoring: 2 lifts, GF-L02 down")
+    labels = [e["label"] for e in down[0]["down"]["evidence"]]
+    check({"Breakdown ticket open", "Supply voltage at the trip", "Motor current at the trip", "Lift cycles since then"} <= set(labels),
+          "monitoring: down status explained with ticket, voltage, current and cycle data")
+    check(all(d["GF-L01"] >= 0 and "GF-L02" in d for d in mon["daily_energy"]) and len(mon["daily_energy"]) == 14, "monitoring: 14 days of energy per lift")
+    check("oil" not in str(mon).lower() and "hydraulic" not in str(mon).lower() and "height" not in str(mon).lower(), "monitoring: nothing about oil, hydraulics or height")
+    check(not any("height" in p for p in c.get("/openapi.json").json()["paths"]), "API docs: no column height endpoint")
+    check(not any("oil" in p or "pressure" in p for p in c.get("/openapi.json").json()["paths"]), "API docs: no oil or pressure endpoints")
     names = " ".join(i["name"] for i in r["items"]).lower()
     check(not any(x in names for x in ("paint booth", "ac service station", "screw air compressor")), "removed equipment not listed")
     drill = [i for i in r["items"] if i["drilldown"]]
@@ -87,7 +97,7 @@ with TestClient(appmod.app) as c:
     types = {i["type"] for i in rem["items"]}
     print("reminders", rem["kpis"], types)
     check({"service_due", "contract_renewal", "breakdown"} <= types, "reminders cover service, contracts, breakdowns")
-    check(rem["kpis"]["critical"] == 0, "no critical reminders in the demo data")
+    check(rem["kpis"]["critical"] == 1, "only the lift breakdown is critical")
 
     # --- 4 service completion (documents optional)
     overs = [x for x in p["items"] if x["state"] in ("overdue", "due_soon") and x["asset_id"].startswith("EQ-")]
@@ -116,7 +126,7 @@ with TestClient(appmod.app) as c:
     # ticket resolution: documents optional
     open_t = c.get("/api/v1/tickets?status=open").json()
     print("open tickets", [(t["id"], t["asset_id"], t["source"]) for t in open_t])
-    check(len(open_t) == 1 and open_t[0]["impact"] != "down", "one minor open breakdown")
+    check(len(open_t) == 2 and sum(1 for t in open_t if t["impact"] == "down") == 1, "two open breakdowns: the lift that is down, one minor")
     check(all(t["source"] != "Auto (IoT)" for t in c.get("/api/v1/tickets").json()), "no ticket raised by IoT")
     nt = c.post("/api/v1/tickets", json={"asset_id": "EQ-02", "title": "Display flickering", "impact": "limited", "source": "QR scan"})
     check(nt.status_code == 201, f"raise a ticket {nt.status_code}")

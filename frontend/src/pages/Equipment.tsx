@@ -130,7 +130,9 @@ export default function Equipment({ overview }: { overview: Any }) {
                             <td><span className="card-sub">per lift</span></td>
                             <td>{SHOW_IOT
                               ? <a className="btn btn-sm btn-primary" href="#/" onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><ILift size={13} /> Open drill-down</a>
-                              : <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>{open ? 'Hide lifts' : 'Show lifts'}</button>}</td>
+                              : <div className="row-actions">
+                                <a className="btn btn-sm btn-primary" href="#/monitoring" onClick={(e) => e.stopPropagation()}>Monitoring</a>
+                                <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>{open ? 'Hide' : 'Show'}</button></div>}</td>
                           </tr>
                           {open && lifts.map((i) => {
                             const live = liveState(i.id)

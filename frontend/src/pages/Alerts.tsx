@@ -88,7 +88,7 @@ export default function Alerts() {
                   <div className="list-item" key={r.id}>
                     <div className="li-ico" style={{ background: SEV_BG[r.severity] }}><ReminderIcon r={r} /></div>
                     <div className="li-main">
-                      <div className="li-title">{SHOW_IOT && r.drilldown ? <a href={r.drilldown}>{r.asset_name}</a> : r.asset_name} · {r.title}</div>
+                      <div className="li-title">{r.drilldown ? <a href={SHOW_IOT ? r.drilldown : '#/monitoring'}>{r.asset_name}</a> : r.asset_name} · {r.title}</div>
                       <div className="li-detail">{r.detail}</div>
                       <div className="li-meta">
                         <span className={`badge ${tagCls}`}>{tagTxt}</span>

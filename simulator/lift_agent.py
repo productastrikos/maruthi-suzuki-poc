@@ -7,6 +7,7 @@ from shared import physics as ph
 from shared.registry import IST, device_id
 
 MOVING = ("raising", "settling", "releasing", "lowering")
+LOWER_CURRENT_FACTOR = 0.55
 
 
 def iso(ts):
@@ -58,8 +59,7 @@ class LiftAgent:
         self.outage_until = None
         self.next_outage = t0 + self.r.uniform(200, 520)
         self.buffer = []
-        self.no_pressure = self.id in ("FF-L06",)            # transmitter not commissioned
-        self.right_height_fault = self.id == "FF-L02"        # right ultrasonic out of range
+        self.no_pressure = True                              # screw-drive lift: no hydraulic pressure transmitter
         self.right_lock_misaligned = self.id == "GF-L08"     # right proximity switch never sees the pawl
         self.modbus_flaky = self.id == "GF-L07"              # RS485 timeouts on the energy meter
         self.clock_offset = 118.0 if self.id == "FF-L03" else 0.0   # gateway RTC drifting, NTP failing
@@ -110,10 +110,8 @@ class LiftAgent:
         if flag and not self.out_of_service:
             self.out_of_service = True
             self.state, self.h, self.locks = "idle", 0.0, False
-            if self.id == "FF-L07":
-                self.oil_low = True
-            if self.id == "GF-L03":
-                self.low_r_phase = True
+            if self.id == "GF-L02":
+                self.low_r_phase = True              # the supply fault that tripped this lift is still there
         elif not flag and self.out_of_service:
             self.out_of_service = False
             self.oil_low = False
@@ -141,9 +139,6 @@ class LiftAgent:
     # ------------------------------------------------------------------ physics
     def _speed(self):
         return ph.RISE_SPEED_MMS * self.speed_k * self.speed_f * self.r.gauss(1, 0.01)
-
-    def _gap(self):
-        return self.gap0 * min(1.0, self.h / 1200.0) if self.h > 0 else 0.0
 
     def _hour_multiplier(self, t):
         h = ((t + 19800) % 86400) / 3600
@@ -239,6 +234,7 @@ class LiftAgent:
                 else:
                     self.state = "lowering"
         elif self.state == "lowering":
+            motor = True                                   # screw drive: the motor also runs to lower
             self.h = max(0.0, self.h - ph.LOWER_SPEED_MMS * self.r.gauss(1, 0.02) * dt)
             self.p = ph.static_pressure(self.load) * 0.82 * self.r.gauss(1, 0.02) if self.h > 0 else 1.2
             self.locks = False
@@ -258,6 +254,8 @@ class LiftAgent:
             v[0] = 196.0 + self.r.gauss(0, 1.1)
         if motor:
             i = ph.run_current(self.p, self.energy_k * self.energy_f)
+            if self.state == "lowering":
+                i *= LOWER_CURRENT_FACTOR                  # the load helps: lower current while lowering
             if self.inrush:
                 i *= self.r.uniform(2.0, 2.5)
                 self.inrush = False
@@ -289,14 +287,6 @@ class LiftAgent:
             if not self.no_pressure:
                 out.append(("hydraulic-pressure", {**self._env("PT", t), "readings": {
                     "ma": round(ph.pressure_to_ma(p), 3), "bar": round(p, 1)}}))
-            gap = self._gap()
-            hl = max(0.0, self.h + gap / 2 + self.r.gauss(0, 1.2)) if self.h > 0 else abs(self.r.gauss(1.5, 0.8))
-            hr = max(0.0, self.h - gap / 2 + self.r.gauss(0, 1.2)) if self.h > 0 else abs(self.r.gauss(1.5, 0.8))
-            rd = {"left_mm": round(hl), "right_mm": round(hr),
-                  "left_ma": round(ph.mm_to_ma(hl), 3), "right_ma": round(ph.mm_to_ma(hr), 3)}
-            if self.right_height_fault:
-                rd["right_mm"], rd["right_ma"] = None, round(self.r.uniform(3.55, 3.66), 2)
-            out.append(("column-height", {**self._env("US", t), "readings": rd}))
             if self.modbus_flaky and self.r.random() < 0.07:
                 self.modbus_errors += 1          # meter did not answer the poll
             else:
@@ -311,15 +301,6 @@ class LiftAgent:
             self.last["lock"] = t
             out.append(("lock-status", {**self._env("LK", t), "readings": {
                 "left_locked": self.locks, "right_locked": self.locks and not self.right_lock_misaligned}}))
-        if t - self.last["oil"] >= 30:
-            self.last["oil"] = t
-            temp = self.oil_temp + self.r.gauss(0, 0.15)
-            rd = {"level_ok": not self.oil_low}
-            if self.oil_probe_fault:
-                rd.update({"temp_c": None, "pt100_ohm": None, "probe_fault": "OPEN_CIRCUIT"})
-            else:
-                rd.update({"temp_c": round(temp, 1), "pt100_ohm": round(ph.pt100_ohm(temp), 2), "probe_fault": None})
-            out.append(("oil-health", {**self._env("OIL", t), "readings": rd}))
         if t - self.last["phase"] >= 15:
             self.last["phase"] = t
             tripped = self.low_r_phase

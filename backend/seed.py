@@ -16,6 +16,7 @@ from .db import DB_PATH, Database
 from .planner import export_user_data, import_user_data, seed_plans, seed_samples
 
 RNG_SEED = 20261202
+DOWN_LIFT = "GF-L02"         # the lift shown as down on the monitoring page
 
 
 # ----------------------------------------------------------------------------- time helpers
@@ -201,6 +202,9 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     for h in HISTORY:
         o = at(-h[1], h[2], h[3], now)
         windows[h[0]].append((o - 600, o + h[4] * 3600))
+    fail_l02 = back_working(now, 65)                       # GF-L02 motor overload trip (low R-phase supply)
+    windows[DOWN_LIFT].append((fail_l02 - 120, now + DAY))
+    dips_l02 = [at(-6, 12, 10, now), at(-3, 16, 45, now), at(-1, 11, 30, now)]
 
     # ---- lift cycles
     rows = []
@@ -231,20 +235,21 @@ def seed(now=None, backlog_minutes=20, verbose=True):
                 p_raise = ph.raise_pressure(w) * r.gauss(1, 0.02)
                 i = ph.run_current(p_raise, P.energy_k * ef) * r.gauss(1, 0.01)
                 kw_ = ph.kw(ph.V_NOMINAL * r.gauss(1, 0.006), i, ph.power_factor(p_raise))
-                energy = kw_ * (motor_s + 1.5) / 3600
                 lower_s = max_h / ph.LOWER_SPEED_MMS + 6
+                # screw drive: the motor also runs to lower, at about 55% of the raise power
+                energy = kw_ * (motor_s + 1.5) / 3600 + kw_ * 0.55 * lower_s / 3600
+                motor_s += lower_s
                 start = t
                 end = t + raise_s + dur + lower_s
-                gap = abs(r.gauss(P.gap(t), 1.6))
                 blocked = any(o <= end and start <= c for (o, c) in windows[lid])
                 if end > cutoff:
                     break
                 if not blocked:
                     lock_ok = 1
-                    pr = p_raise
-                    rows.append((lid, start, end, raise_s, speed, ph.FULL_STROKE_MM / speed, max_h, motor_s,
+                    pr = None                          # no hydraulic pressure on a screw-drive lift
+                    rows.append((lid, start, end, raise_s, None, None, None, motor_s,
                                  energy, i * r.uniform(2.0, 2.5), pr, ph.load_from_pressure(pr) if pr else None,
-                                 lock_ok, gap))
+                                 lock_ok, None))
                 t = end + r.uniform(10, 38) * 60 * gap_multiplier((end - d0) / 3600, sunday) * P.busy
     db.many("INSERT INTO sessions(lift_id, start_ts, end_ts, raise_s, rise_speed_mms, full_rise_s, max_height_mm, "
             "motor_run_s, energy_kwh, peak_current_a, raise_pressure_bar, est_load_kg, lock_engaged, column_gap_mm) "
@@ -299,6 +304,25 @@ def seed(now=None, backlog_minutes=20, verbose=True):
         evs.append((res, "resolved", f"Resolved – {act}", None))
         evs.append((t["closed_at"], "closed", "Closed after load test by works manager – lift back in service", "Vinod R"))
         t["_events"] = evs
+
+    # ---- open lift breakdown: GF-L02 tripped mid-lift
+    t2 = add_ticket(asset_id=DOWN_LIFT, asset_kind="lift", opened_at=fail_l02 + 240, status="in_progress", source="QR scan",
+                    priority="P1", impact="down", category="Power supply", title="Motor overload trip – lift stopped mid-rise",
+                    description="Lift stopped part-way while raising a car. Car lowered with the manual release; lift isolated.",
+                    root_cause="R-phase supply voltage dropped to 182 V; the lift motor drew excess current on that phase "
+                               "until the overload relay tripped.",
+                    assignee_id="T-03", responded_at=fail_l02 + 26 * 60, reported_by="Bay technician", first_warning_at=dips_l02[0],
+                    evidence=[f"Motor current fell to 0 A while raising at {fmt_time(fail_l02)} (energy meter)",
+                              "R / Y / B voltage 182 / 237 / 235 V at the trip – R-phase 21% below normal (energy meter)",
+                              "R-phase motor current 6.9 A against 3.4 A normal for this load (energy meter CTs)",
+                              "Phase monitor relay tripped on under-voltage",
+                              f"3 R-phase voltage dips in the last 7 days, first on {fmt_date(dips_l02[0])}"])
+    t2["_events"] = [(fail_l02 + 240, "opened", "Breakdown reported via QR tag scan: lift stopped mid-rise, overload tripped", None),
+                     (fail_l02 + 330, "assigned", f"Assigned to {name('T-03')}", "Service manager"),
+                     (fail_l02 + 26 * 60, "in_progress", "Ramesh K (electrician) on site – overload relay reset; R-phase 186–196 V "
+                                                       "measured at the sub-DB", None),
+                     (fail_l02 + 40 * 60, "comment", "Lift kept isolated until the R-phase supply is corrected. Complaint raised "
+                                                    "with the electricity board.", "Ramesh K")]
 
     # ================================================================ equipment: contracts, PM history, tickets
     contracts, reminders = [], []
@@ -401,6 +425,19 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     def alert(lid, ts, sev, type_, title, detail, status, source="IoT rule", ticket=None, cleared=None):
         alerts.append([lid, ts, sev, type_, source, title, detail, status, ticket, cleared])
 
+    for i, ts in enumerate(dips_l02):
+        v = (201, 199, 197)[i]
+        alert(DOWN_LIFT, ts, "info", "VOLTAGE_DIP", f"R-phase dip to {v} V for 4 min",
+              f"R / Y / B = {v} / 236 / 235 V during workshop peak load. Recovered without a trip.", "resolved", "Energy meter",
+              cleared=ts + 240)
+    alert(DOWN_LIFT, fail_l02 - 9 * 60, "warning", "UNDER_VOLTAGE", "R-phase under-voltage (182 V)",
+          "R / Y / B = 182 / 237 / 235 V. The motor draws more current on the low phase and runs hot.", "open", "Energy meter")
+    alert(DOWN_LIFT, fail_l02, "critical", "MOTOR_TRIP", "Motor stopped mid-lift – overload tripped",
+          "Motor current fell to 0 A while raising. R-phase current 6.9 A before the trip (normal 3.4 A).",
+          "open", "Energy meter", t2["id"])
+    db_meta_trip = {"lift_id": DOWN_LIFT, "ts": fail_l02, "v": [182, 237, 235], "i_r": 6.9, "i_normal": 3.4,
+                    "dips": dips_l02, "ticket": t2["id"]}
+
     for t in tickets:
         if t["asset_kind"] == "lift" and t["impact"] == "down" and t["status"] == "closed":
             alert(t["asset_id"], t["opened_at"], "critical", "BREAKDOWN", t["title"], t["root_cause"], "resolved",
@@ -428,6 +465,7 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     seed_samples(db, now, tickets)
     import_user_data(db, carried)
     db.set_meta("history_until", cutoff)
+    db.set_meta("lift_trip", db_meta_trip)
     if verbose:
         print(f"history loaded: {len(rows)} lift cycles, {len(tickets)} tickets, {len(contracts)} contracts, "
               f"{len(alerts)} alerts (until {datetime.fromtimestamp(cutoff, IST):%d %b %H:%M})")

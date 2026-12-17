@@ -13,6 +13,7 @@ import TicketDetail from './pages/TicketDetail'
 import Equipment from './pages/Equipment'
 import Planning from './pages/Planning'
 import ServiceRecords from './pages/ServiceRecords'
+import LiftMonitoring from './pages/LiftMonitoring'
 import Vendors from './pages/Vendors'
 import QrReport from './pages/QrReport'
 import Network from './pages/Network'
@@ -97,6 +98,9 @@ export default function App() {
   } else if (route === 'service') {
     title = 'Workshop · Service Completion'
     page = <ServiceRecords />
+  } else if (route === 'monitoring') {
+    title = 'Workshop · Lift Monitoring'
+    page = <LiftMonitoring />
   } else if (route === 'tickets') {
     title = 'Breakdown Tickets'
     page = <Tickets />
@@ -136,6 +140,7 @@ export default function App() {
           {item('#/alerts', route === 'alerts', <IBell />, 'Alerts & reminders', alertBadge > 0 ? <span className="badge b-red">{alertBadge}</span> : null)}
           {item('#/service', route === 'service', <IWrench />, 'Service completion',
             F && F.completion.breakdowns + F.completion.planned > 0 ? <span className="badge b-amber">{F.completion.breakdowns + F.completion.planned}</span> : null)}
+          {item('#/monitoring', route === 'monitoring', <ILift />, 'Lift monitoring', F?.register.lifts_down > 0 ? <span className="badge b-red">{F.register.lifts_down} down</span> : null)}
           {SHOW_IOT && item('#/', route === '' || route === 'lift', <ILift />, 'Two-post lifts · drill-down')}
           {SHOW_IOT && (route === '' || route === 'lift') && (
             <div className="nav-sub">

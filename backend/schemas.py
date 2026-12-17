@@ -49,19 +49,6 @@ class HydraulicPressurePayload(Envelope):
     readings: PressureReadings
 
 
-# ---------- Column height (2x ultrasonic) ----------
-class HeightReadings(BaseModel):
-    left_mm: Optional[float] = Field(None, description="null when the loop current is out of range (sensor fault)")
-    right_mm: Optional[float] = None
-    left_ma: Optional[float] = None
-    right_ma: Optional[float] = None
-
-
-class ColumnHeightPayload(Envelope):
-    model: str = "Ultrasonic range finder 4-20 mA"
-    readings: HeightReadings
-
-
 # ---------- Oil level switch + PT100 ----------
 class OilReadings(BaseModel):
     level_ok: bool = Field(..., description="Float switch: true = level above minimum")
@@ -117,7 +104,7 @@ class GatewayHeartbeat(BaseModel):
 
 # ---------- Store-and-forward backlog ----------
 class BatchRecord(BaseModel):
-    endpoint: Literal["energy-meter", "hydraulic-pressure", "column-height", "oil-health",
+    endpoint: Literal["energy-meter", "hydraulic-pressure", "oil-health",
                       "lock-status", "phase-monitor", "gateway-heartbeat"]
     payload: dict
 
@@ -133,5 +120,5 @@ class Accepted(BaseModel):
     seq: Optional[int] = None
 
 
-AnyPayload = Union[EnergyMeterPayload, HydraulicPressurePayload, ColumnHeightPayload,
+AnyPayload = Union[EnergyMeterPayload, HydraulicPressurePayload,
                    OilHealthPayload, LockStatusPayload, PhaseMonitorPayload]
