@@ -5,7 +5,7 @@ from .auth import SCHEMA as AUTH_SCHEMA, seed_users
 from .masters import SCHEMA as MASTER_SCHEMA, seed_masters
 from .workflow import WO_SCHEMA, plan_meta
 
-COLUMNS = (("proofs", (("captured_in_app", "INTEGER"), ("valid_until", "REAL"))),
+COLUMNS = (("proofs", (("captured_in_app", "INTEGER"), ("valid_until", "REAL"))), ("users", (("username", "TEXT"),)),
            ("service_plans", (("task_type", "TEXT"), ("evidence", "TEXT"))))
 
 

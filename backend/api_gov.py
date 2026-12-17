@@ -40,7 +40,8 @@ def _err(fn, *a, **kw):
 # ---------------------------------------------------------------- sign in
 @router.get("/api/v1/auth/demo-accounts", tags=["Sign in"], summary="Demo only: one account per role")
 def demo_accounts():
-    return {"demo_only": True, "otp": "123456", "password": "demo1234", "accounts": ctx.auth.demo_accounts()}
+    from .auth import DEMO_PASSWORD
+    return {"demo_only": True, "otp": "123456", "password": DEMO_PASSWORD, "accounts": ctx.auth.demo_accounts()}
 
 
 @router.post("/api/v1/auth/otp/request", tags=["Sign in"], summary="Outlet staff: send an OTP to a registered mobile (mocked)")
@@ -53,9 +54,9 @@ def otp_verify(body: dict = Body(...)):
     return _err(ctx.auth.verify_otp, body.get("phone"), body.get("otp"))
 
 
-@router.post("/api/v1/auth/login", tags=["Sign in"], summary="MSIL users: email and password")
+@router.post("/api/v1/auth/login", tags=["Sign in"], summary="Username (or email) and password")
 def login(body: dict = Body(...)):
-    return _err(ctx.auth.login_password, body.get("email"), body.get("password"))
+    return _err(ctx.auth.login_password, body.get("username") or body.get("email"), body.get("password"))
 
 
 @router.post("/api/v1/auth/demo-login", tags=["Sign in"], summary="Demo only: one-tap sign in as a seeded demo account")

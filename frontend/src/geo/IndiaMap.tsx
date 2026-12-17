@@ -1,14 +1,16 @@
-// India map drawn only from the official outline file the team supplies (Survey of India), as plain SVG.
-// No tile layer, no world boundary data, no foreign-language labels. Until /maps/india_official.geojson exists the map
-// shows a neutral "file pending" panel with a clickable region grid instead (see public/maps/README.md).
-import { useEffect, useMemo, useState } from 'react'
+// GIS map of India drawn only from the official outline file (public/maps/india_official.geojson: India's boundary as per
+// the Survey of India, with Jammu & Kashmir and Ladakh in full, see public/maps/README.md). Plain SVG: no tile layer,
+// no world boundary data, no foreign-language labels. Zoom with the wheel or the buttons, drag to pan, click a state to
+// zoom to it. If the file is missing, a region grid is shown instead.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Any } from '../api'
 import { DataBadge } from '../components'
 
 const MAP_URL = './maps/india_official.geojson'
-export const onTimeColor = (p: number) => (p >= 90 ? '#17a05d' : p >= 75 ? '#e08a00' : '#e0453a')
+export const onTimeColor = (p: number) => (p >= 90 ? '#16a34a' : p >= 75 ? '#f59e0b' : '#e11d48')
 
-type Geo = { type: string; features: { geometry: { type: string; coordinates: Any }; properties?: Any }[] }
+type Feature = { geometry: { type: string; coordinates: Any }; properties?: Any }
+type Geo = { type: string; features: Feature[]; metadata?: Any }
 
 function useOfficialMap() {
   const [geo, setGeo] = useState<Geo | null | undefined>(undefined)
@@ -31,68 +33,159 @@ function rings(g: { type: string; coordinates: Any }): number[][][] {
   return []
 }
 
-export default function IndiaMap({ outlets, onPick, picked, onRegion, region, height = 520 }: {
+function RegionGrid({ outlets, region, onRegion, height }: { outlets: Any[]; region?: string; onRegion?: (r: string) => void; height: number }) {
+  const regions = ['North', 'West', 'Central', 'East', 'South']
+  const by = regions.map((r) => {
+    const os = outlets.filter((o) => o.region === r)
+    const m = os.reduce((s, o) => s + o.machines, 0) || 1
+    return { r, n: os.length, onTime: os.length ? Math.round(os.reduce((s, o) => s + o.on_time_pct * o.machines, 0) / m) : null, pilot: os.some((o) => o.pilot) }
+  })
+  return (
+    <div className="map-pending" style={{ minHeight: height }}>
+      <div className="map-pending-note">
+        <b>Official India map file pending (Survey of India outline)</b>
+        <span>The map is drawn only from the official outline. Until the file is in place, outlets are shown by region. Click a region to filter.</span>
+      </div>
+      <div className="region-grid">
+        {by.map((x) => (
+          <button key={x.r} className={`region-tile r-${x.r.toLowerCase()} ${region === x.r ? 'on' : ''}`} onClick={() => onRegion?.(region === x.r ? '' : x.r)}>
+            <span className="region-name">{x.r}</span><span className="region-n">{x.n} outlets</span>
+            {x.onTime !== null && <span className="region-pct" style={{ color: onTimeColor(x.onTime) }}>{x.onTime}% on time</span>}
+            {x.pilot && <span className="badge b-blue">PILOT</span>}
+          </button>))}
+      </div>
+      <DataBadge label="Demo network" />
+    </div>
+  )
+}
+
+export default function IndiaMap({ outlets, onPick, picked, onRegion, region, height = 540 }: {
   outlets: Any[]; onPick: (o: Any) => void; picked?: Any; onRegion?: (r: string) => void; region?: string; height?: number
 }) {
   const geo = useOfficialMap()
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [view, setView] = useState({ k: 1, x: 0, y: 0 })
+  const [layers, setLayers] = useState({ states: true, outlets: true, names: false })
+  const [hover, setHover] = useState<{ x: number; y: number; text: string; sub?: string } | null>(null)
+  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null)
+
   const proj = useMemo(() => {
     if (!geo) return null
     let minX = 180, maxX = -180, minY = 90, maxY = -90
-    for (const f of geo.features) for (const ring of rings(f.geometry)) for (const [x, y] of ring) {
+    const outline = geo.features.filter((f) => f.properties?.kind !== 'state')
+    for (const f of outline) for (const ring of rings(f.geometry)) for (const [x, y] of ring) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y)
     }
-    const W = 800, k = Math.cos(((minY + maxY) / 2) * Math.PI / 180)
-    const sx = W / ((maxX - minX) * k)
-    const H = (maxY - minY) * sx
-    const p = (x: number, y: number) => [(x - minX) * k * sx, (maxY - y) * sx]
-    const paths = geo.features.map((f) => rings(f.geometry).map((ring) => ring.map(([x, y], i) => `${i ? 'L' : 'M'}${p(x, y).map((v) => v.toFixed(1)).join(',')}`).join('') + 'Z').join(''))
-    return { W, H, p, paths }
+    const W = 800, kx = Math.cos(((minY + maxY) / 2) * Math.PI / 180)
+    const s = W / ((maxX - minX) * kx)
+    const H = (maxY - minY) * s
+    const p = (x: number, y: number): [number, number] => [(x - minX) * kx * s, (maxY - y) * s]
+    const path = (f: Feature) => rings(f.geometry).map((ring) => ring.map(([x, y], i) => `${i ? 'L' : 'M'}${p(x, y).map((v) => v.toFixed(1)).join(',')}`).join('') + 'Z').join('')
+    const states = geo.features.filter((f) => f.properties?.kind === 'state').map((f) => {
+      const pts = rings(f.geometry).flat().map(([x, y]) => p(x, y))
+      const big = rings(f.geometry).reduce((a, b) => (b.length > a.length ? b : a), [] as number[][])
+      const c = big.reduce((acc, [x, y]) => { const q = p(x, y); return [acc[0] + q[0] / big.length, acc[1] + q[1] / big.length] }, [0, 0])
+      const bx = pts.map((q) => q[0]), by = pts.map((q) => q[1])
+      return { name: f.properties?.name as string, d: path(f), c, box: [Math.min(...bx), Math.min(...by), Math.max(...bx), Math.max(...by)] }
+    })
+    return { W, H, p, outline: outline.map(path), states, meta: geo.metadata }
   }, [geo])
 
+  // wheel zoom around the cursor (non-passive listener so the page does not scroll)
+  useEffect(() => {
+    const el = svgRef.current
+    if (!el || !proj) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const pt = el.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY
+      const m = el.getScreenCTM()?.inverse()
+      if (!m) return
+      const { x: sx, y: sy } = pt.matrixTransform(m)
+      setView((v) => {
+        const k = Math.min(12, Math.max(1, v.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2)))
+        return { k, x: sx - (sx - v.x) * (k / v.k), y: sy - (sy - v.y) * (k / v.k) }
+      })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [proj])
+
   if (geo === undefined) return <div className="map-pending" style={{ minHeight: height }}>Loading map…</div>
-  if (!proj) {
-    const regions = ['North', 'West', 'Central', 'East', 'South']
-    const by = regions.map((r) => {
-      const os = outlets.filter((o) => o.region === r)
-      const m = os.reduce((s, o) => s + o.machines, 0) || 1
-      return { r, n: os.length, onTime: os.length ? Math.round(os.reduce((s, o) => s + o.on_time_pct * o.machines, 0) / m) : null, pilot: os.some((o) => o.pilot) }
-    })
-    return (
-      <div className="map-pending" style={{ minHeight: height }}>
-        <div className="map-pending-note">
-          <b>Official India map file pending (Survey of India outline)</b>
-          <span>The map is drawn only from the official outline the team supplies. Until then, outlets are shown by region. Click a region to filter.</span>
-        </div>
-        <div className="region-grid">
-          {by.map((x) => (
-            <button key={x.r} className={`region-tile r-${x.r.toLowerCase()} ${region === x.r ? 'on' : ''}`} onClick={() => onRegion?.(region === x.r ? '' : x.r)}>
-              <span className="region-name">{x.r}</span>
-              <span className="region-n">{x.n} outlets</span>
-              {x.onTime !== null && <span className="region-pct" style={{ color: onTimeColor(x.onTime) }}>{x.onTime}% on time</span>}
-              {x.pilot && <span className="badge b-blue">PILOT</span>}
-            </button>))}
-        </div>
-        <DataBadge label="Demo network" />
-      </div>
-    )
+  if (!proj) return <RegionGrid outlets={outlets} region={region} onRegion={onRegion} height={height} />
+  const { W, H, p } = proj
+  const toSvg = (cx: number, cy: number) => {
+    const el = svgRef.current
+    const pt = el!.createSVGPoint(); pt.x = cx; pt.y = cy
+    return pt.matrixTransform(el!.getScreenCTM()!.inverse())
   }
-  const { W, H, p, paths } = proj
+  const zoomBy = (f: number) => setView((v) => {
+    const k = Math.min(12, Math.max(1, v.k * f))
+    const cx = W / 2, cy = H / 2
+    return { k, x: cx - (cx - v.x) * (k / v.k), y: cy - (cy - v.y) * (k / v.k) }
+  })
+  const fit = (box: number[]) => {
+    const bw = box[2] - box[0], bh = box[3] - box[1]
+    const k = Math.min(12, Math.max(1, 0.85 * Math.min(W / Math.max(bw, 1), H / Math.max(bh, 1))))
+    setView({ k, x: W / 2 - k * (box[0] + bw / 2), y: H / 2 - k * (box[1] + bh / 2) })
+  }
+  const inState = (name: string) => outlets.filter((o) => (o.state || '').toLowerCase() === name.toLowerCase()).length
   const maxM = Math.max(...outlets.map((o) => o.machines), 1)
+  const tip = (e: React.MouseEvent, text: string, sub?: string) => {
+    const r = (e.currentTarget as Element).closest('.gis')!.getBoundingClientRect()
+    setHover({ x: e.clientX - r.left + 12, y: e.clientY - r.top + 12, text, sub })
+  }
   return (
-    <div className="map-wrap" style={{ height }}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="india-svg" role="img" aria-label="Outlets on the map of India (official outline)">
-        {paths.map((d, i) => <path key={i} d={d} className="india-state" />)}
-        {[...outlets].sort((a, b) => Number(a.pilot) - Number(b.pilot)).map((o) => {
-          const [x, y] = p(o.lng, o.lat)
-          const r = o.pilot ? 9 : 3 + 5 * Math.sqrt(o.machines / maxM)
-          return (
-            <g key={o.code} onClick={() => onPick(o)} className="india-dot" role="button" aria-label={`${o.name}: ${o.on_time_pct}% on time`}>
-              <circle cx={x} cy={y} r={r + 2} fill="#fff" />
-              <circle cx={x} cy={y} r={r} fill={onTimeColor(o.on_time_pct)} stroke={o.pilot ? '#3b6fe0' : picked?.code === o.code ? '#1b1e24' : 'none'} strokeWidth={o.pilot ? 3 : 2} />
-            </g>)
-        })}
+    <div className="gis" style={{ height }}>
+      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="gis-svg" role="img" aria-label="Map of India (official outline) with outlets"
+        onPointerDown={(e) => { const s = toSvg(e.clientX, e.clientY); drag.current = { x: s.x, y: s.y, vx: view.x, vy: view.y, moved: false } }}
+        onPointerMove={(e) => {
+          const d = drag.current
+          if (!d || e.buttons !== 1) return
+          const s = toSvg(e.clientX, e.clientY)
+          const dx = s.x - d.x, dy = s.y - d.y
+          if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
+          setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }))
+        }}
+        onPointerUp={() => { setTimeout(() => { drag.current = null }, 0) }}
+        onMouseLeave={() => setHover(null)}>
+        <defs>
+          <filter id="gis-shadow" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0f2350" floodOpacity=".18" /></filter>
+        </defs>
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          {proj.outline.map((d, i) => <path key={`o${i}`} d={d} className="gis-land" filter="url(#gis-shadow)" vectorEffect="non-scaling-stroke" />)}
+          {layers.states && proj.states.map((s) => (
+            <path key={s.name} d={s.d} className="gis-state" vectorEffect="non-scaling-stroke"
+              onMouseMove={(e) => tip(e, s.name, `${inState(s.name)} outlets`)} onMouseLeave={() => setHover(null)}
+              onClick={() => { if (!drag.current?.moved) fit(s.box) }} />))}
+          {proj.outline.map((d, i) => <path key={`b${i}`} d={d} className="gis-border" vectorEffect="non-scaling-stroke" />)}
+          {layers.names && proj.states.map((s) => (
+            <text key={`t${s.name}`} x={s.c[0]} y={s.c[1]} className="gis-label" style={{ fontSize: 9 / view.k }}>{s.name}</text>))}
+          {layers.outlets && [...outlets].sort((a, b) => Number(a.pilot) - Number(b.pilot)).map((o) => {
+            const [x, y] = p(o.lng, o.lat)
+            const r = (o.pilot ? 7 : 2.6 + 3.6 * Math.sqrt(o.machines / maxM)) / Math.sqrt(view.k)
+            return (
+              <g key={o.code} className="gis-dot" onClick={(e) => { e.stopPropagation(); if (!drag.current?.moved) onPick(o) }}
+                onMouseMove={(e) => tip(e, o.name, `${o.format_name ?? ''} · ${o.on_time_pct}% on time · ${o.machines} machines`)} onMouseLeave={() => setHover(null)}>
+                <circle cx={x} cy={y} r={r + 1.2 / Math.sqrt(view.k)} fill="#fff" />
+                <circle cx={x} cy={y} r={r} fill={onTimeColor(o.on_time_pct)} stroke={o.pilot ? '#1e4fb8' : picked?.code === o.code ? '#0f172a' : 'none'}
+                  strokeWidth={(o.pilot ? 2.6 : 1.6) / Math.sqrt(view.k)} />
+              </g>)
+          })}
+        </g>
       </svg>
+      <div className="gis-tools">
+        <button onClick={() => zoomBy(1.4)} aria-label="Zoom in">+</button>
+        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out">−</button>
+        <button onClick={() => setView({ k: 1, x: 0, y: 0 })} aria-label="Show all of India" title="Show all of India">⌂</button>
+      </div>
+      <div className="gis-layers">
+        <b>Layers</b>
+        {([['states', 'States & UTs'], ['outlets', 'Outlets'], ['names', 'State names']] as [keyof typeof layers, string][]).map(([k, l]) => (
+          <label key={k}><input type="checkbox" checked={layers[k]} onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {l}</label>))}
+      </div>
       <DataBadge label="Demo network" />
+      {hover && <div className="gis-tip" style={{ left: hover.x, top: hover.y }}><b>{hover.text}</b>{hover.sub && <span>{hover.sub}</span>}</div>}
+      <div className="gis-source" title={proj.meta?.note}>Boundary: official outline of India (Survey of India, via DataMeet) · simplified for display</div>
     </div>
   )
 }

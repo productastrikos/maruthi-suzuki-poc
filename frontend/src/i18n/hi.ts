@@ -50,6 +50,7 @@ const hi: Partial<Record<Key, string>> = {
   'home.work': 'काम हो गया',
   'home.jobs': 'मेरे काम',
   'home.scan': 'स्टिकर स्कैन करें',
+  'home.due7': 'इस हफ़्ते',
   'home.today': 'आज के मेरे काम',
   'home.none': 'आज कोई काम नहीं। सभी मशीनें समय पर हैं।',
   'jobs.title': 'मेरे काम',

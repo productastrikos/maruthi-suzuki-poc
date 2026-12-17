@@ -10,7 +10,8 @@ import en from '../../i18n/en'
 import { CatIcon, IAlert, ICheckCircle, IGrid, IList, ILogout, IPlus, IQr, IWrench } from '../../icons'
 import { StatusChip, machineStatus, type StatusKind } from '../../status'
 import { ApprovalView } from './ApprovalView'
-import { BottomBar, CameraCapture, Choices, F, FloorHeader, NumberPad, QrScanner, VoiceNote, go, type HelpTopic, type Shot, type Voice } from './kit'
+import { BottomBar, CameraCapture, Choices, F, FloorHeader, HeaderTools, NumberPad, QrScanner, VoiceNote, go, type HelpTopic, type Shot, type Voice } from './kit'
+import { ROLE_LABEL } from '../../roles'
 
 const words = () => ({ ok: t('st.ok'), late: t('st.late'), down: t('st.notWorking'), partly: t('st.partly'), stopped: t('st.stopped'), due: dueWords })
 
@@ -21,13 +22,35 @@ function jobStatus(j: Any): [StatusKind, string] {
   return [j.days_left < 0 ? 'late' : 'due', dueWords(j.days_left)]
 }
 
-function Shell({ title, help, active, children, onBack }: { title: string; help: HelpTopic; active: string; children: React.ReactNode; onBack?: () => void }) {
+function SidePanel() {
+  const me = useSession()
+  if (!me) return null
+  const manager = me.role === 'workshop_manager' || me.role === 'supervisor'
+  return (
+    <aside className="fl-side">
+      <img src="./astrikos-logo.png" alt="Astrikos" className="fl-side-logo" />
+      <div className="fl-side-kicker">Shop-floor phone app</div>
+      <h2>Machine Care</h2>
+      <p>This is what a technician sees on a phone: four big choices, pictures and words on every button, scan first,
+        no typing, voice notes, and Hindi, Kannada or English.</p>
+      <div className="fl-side-user"><b>{me.person || me.name}</b><span>{ROLE_LABEL[me.role]} · {me.site_name}</span></div>
+      {manager && <a className="fl-side-btn primary" href="#/equipment"><IGrid size={18} /> Open the workshop dashboard</a>}
+      <a className="fl-side-btn" href="#/login"><ILogout size={18} /> Switch account</a>
+      <div className="fl-side-note">Install it on a phone: open this site on the phone and choose "Add to Home screen".</div>
+    </aside>
+  )
+}
+
+function Shell({ title, help, active, children, onBack, hero }: { title: string; help: HelpTopic; active: string; children: React.ReactNode; onBack?: () => void; hero?: React.ReactNode }) {
   return (
     <div className="fl-app">
-      <div className="fl-col">
-        <FloorHeader title={title} help={help} onBack={onBack} />
-        <main className="fl-body">{children}</main>
-        <BottomBar active={active} />
+      <div className="fl-stage">
+        <div className="fl-col">
+          {hero ?? <FloorHeader title={title} help={help} onBack={onBack} />}
+          <main className="fl-body">{children}</main>
+          <BottomBar active={active} />
+        </div>
+        <SidePanel />
       </div>
     </div>
   )
@@ -42,8 +65,8 @@ function JobCard({ j, onSeen }: { j: Any; onSeen?: () => void }) {
   }
   const href = j.state === 'waiting_approval' ? undefined : `${F}/work?job=${j.kind}:${j.id}`
   return (
-    <a className="fl-card fl-job" href={href} aria-disabled={!href}>
-      <div className="fl-ico"><CatIcon id={j.asset?.cat_id ?? (String(j.asset_id).startsWith('GF-L') ? 'lift-2p' : '')} size={26} /></div>
+    <a className={`fl-card fl-job fl-job-${kind}`} href={href} aria-disabled={!href}>
+      <div className={`fl-ico fl-ico-${kind}`}><CatIcon id={j.asset?.cat_id ?? (String(j.asset_id).startsWith('GF-L') ? 'lift-2p' : '')} size={26} /></div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="fl-card-title">{j.asset?.name}</div>
         <div className="fl-card-sub">{j.kind === 'breakdown' ? `${t('job.breakdown')}: ${j.task}` : plainTask(j.task)}</div>
@@ -55,6 +78,7 @@ function JobCard({ j, onSeen }: { j: Any; onSeen?: () => void }) {
         {j.state === 'todo' && (j.seen ? <div className="fl-card-sub" style={{ marginTop: 6 }}>✓ {t('btn.seen')}</div>
           : <button className="fl-btn fl-small" style={{ marginTop: 8 }} onClick={seen}>👍 {t('btn.okWillDo')}</button>)}
       </div>
+      {href && <span className="fl-chev">›</span>}
     </a>
   )
 }
@@ -66,13 +90,31 @@ function Home({ me }: { me: Me }) {
   const d = home.data
   const manager = me.role === 'workshop_manager' || me.role === 'supervisor'
   const today = (d?.jobs ?? []).filter((j: Any) => j.state !== 'waiting_approval' && (j.kind === 'breakdown' || j.days_left <= 7 || j.state === 'sent_back'))
-  return (
-    <Shell title={t('home.title')} help="home" active="home">
-      <div className="fl-who fl-who-top">
-        <span>{t('signedInAs', { name: me.person || me.name })}</span>
-        <a className="fl-link" href="#/login"><ILogout size={15} /> Switch account</a>
+  const c = d?.counts
+  const hero = (
+    <header className="fl-hero">
+      <div className="fl-hero-bar">
+        <span className="fl-hero-brand">Machine Care</span>
+        <HeaderTools help="home" />
       </div>
-      {manager && <a className="fl-btn full primary-outline" href="#/equipment" style={{ marginBottom: 14 }}><IGrid size={20} /> Open the workshop dashboard</a>}
+      <div className="fl-hero-top">
+        <div className="fl-avatar">{(me.person || me.name).split(' ').map((w) => w[0]).slice(0, 2).join('')}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="fl-hero-name">{me.person || me.name}</div>
+          <div className="fl-hero-sub">{ROLE_LABEL[me.role]} · {me.site_name} · {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}</div>
+        </div>
+        <a className="fl-hero-switch" href="#/login" title="Switch account"><ILogout size={15} /><span>Switch</span></a>
+      </div>
+      <div className="fl-stats">
+        <a href={`${F}/jobs`} className="fl-stat"><b>{c ? c.late : '–'}</b><span>{t('st.late')}</span></a>
+        <a href={`${F}/jobs`} className="fl-stat"><b>{c ? c.due_7 : '–'}</b><span>{t('home.due7')}</span></a>
+        <a href={`${F}/jobs`} className="fl-stat"><b>{c ? c.not_working : '–'}</b><span>{t('st.notWorking')}</span></a>
+      </div>
+    </header>
+  )
+  return (
+    <Shell title={t('home.title')} help="home" active="home" hero={hero}>
+      {manager && <a className="fl-btn full primary-outline fl-dash-btn" href="#/equipment" style={{ marginBottom: 14 }}><IGrid size={20} /> Open the workshop dashboard</a>}
       {manager && d && (
         <section style={{ marginBottom: 16 }}>
           <div className="fl-label">{t('home.approvalsFirst')} ({d.counts.approvals})</div>
@@ -85,10 +127,10 @@ function Home({ me }: { me: Me }) {
         </section>
       )}
       <div className="fl-big">
-        <a className="fl-bigbtn fl-red" href={`${F}/broken`}><IAlert size={40} /><span>{t('home.broken')}</span></a>
-        <a className="fl-bigbtn fl-green" href={`${F}/work`}><IWrench size={40} /><span>{t('home.work')}</span></a>
-        <a className="fl-bigbtn fl-blue" href={`${F}/jobs`}><IList size={40} /><span>{t('home.jobs')}</span></a>
-        <a className="fl-bigbtn fl-dark" href={`${F}/scan`}><IQr size={40} /><span>{t('home.scan')}</span></a>
+        <a className="fl-bigbtn fl-red" href={`${F}/broken`}><i><IAlert size={34} /></i><span>{t('home.broken')}</span></a>
+        <a className="fl-bigbtn fl-green" href={`${F}/work`}><i><IWrench size={34} /></i><span>{t('home.work')}</span></a>
+        <a className="fl-bigbtn fl-blue" href={`${F}/jobs`}><i><IList size={34} /></i><span>{t('home.jobs')}</span>{d && d.jobs.length > 0 && <em>{d.jobs.length}</em>}</a>
+        <a className="fl-bigbtn fl-dark" href={`${F}/scan`}><i><IQr size={34} /></i><span>{t('home.scan')}</span></a>
       </div>
       {manager && d && d.machines_not_working.length > 0 && (
         <section style={{ marginTop: 16 }}>
@@ -106,7 +148,7 @@ function Home({ me }: { me: Me }) {
         {d && d.jobs.length > 5 && <a className="fl-btn full" href={`${F}/jobs`}>{t('home.more', { n: d.jobs.length })}</a>}
       </section>
       <div className="fl-who">{t('signedInAs', { name: me.person || me.name })} · <button className="fl-link" onClick={() => { clearSession(); go('#/login') }}><ILogout size={15} /> {t('signOut')}</button>
-        <span className="src-badge src-demo" style={{ marginLeft: 8 }}>{t('demoData')}</span></div>
+        <span className="src-badge src-demo" style={{ marginLeft: 'auto' }}>{t('demoData')}</span></div>
     </Shell>
   )
 }

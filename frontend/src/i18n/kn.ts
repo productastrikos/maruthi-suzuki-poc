@@ -49,6 +49,7 @@ const kn: Partial<Record<Key, string>> = {
   'home.work': 'ಕೆಲಸ ಮುಗಿದಿದೆ',
   'home.jobs': 'ನನ್ನ ಕೆಲಸಗಳು',
   'home.scan': 'ಸ್ಟಿಕ್ಕರ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ',
+  'home.due7': 'ಈ ವಾರ',
   'home.today': 'ಇಂದಿನ ನನ್ನ ಕೆಲಸಗಳು',
   'home.none': 'ಇಂದು ಯಾವ ಕೆಲಸವೂ ಇಲ್ಲ. ಎಲ್ಲಾ ಯಂತ್ರಗಳು ಸಮಯಕ್ಕೆ ಸರಿಯಾಗಿವೆ.',
   'jobs.title': 'ನನ್ನ ಕೆಲಸಗಳು',

@@ -61,6 +61,7 @@ const en = {
   'home.jobs': 'My jobs',
   'home.scan': 'Scan sticker',
   'home.today': 'My jobs today',
+  'home.due7': 'Due this week',
   'home.none': 'No jobs for today. All machines are on time.',
   'home.more': 'See all {n} jobs',
   'home.approvalsFirst': 'Waiting for your approval',

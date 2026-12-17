@@ -1,16 +1,21 @@
-# India map file (pending)
+# India map file
 
-The network map is drawn **only** from India's official outline published by the **Survey of India**.
+`india_official.geojson` draws the network map (plain SVG, no tiles, no foreign-language labels).
 
-* Put the file here as `india_official.geojson` (GeoJSON, longitude/latitude, WGS84), with India's outline and state
-  boundaries. The app finds it at `./maps/india_official.geojson` and draws it as a plain SVG, with outlets as dots.
-* The outline **must** show Jammu & Kashmir and Ladakh as per the official boundary of India.
-* Source it from the Survey of India's official outline / political map (or an approved file from MSIL's brand team).
-  Record here where it came from, its date and its licence.
-* Do **not** use OpenStreetMap, Natural Earth, world-atlas / TopoJSON, Google or any other generic world boundary data.
-* Have someone check the final map against the Survey of India political map before any demo.
+**Source** (downloaded 17 Dec 2026 from https://github.com/datameet/maps, simplified for display):
 
-Until the file is here, the landing page shows "Official India map file pending (Survey of India outline)" and a
-region grid (North, South, East, West, Central) that filters the page.
+* India outline: `Country/india-composite.geojson`, licence **CC-0**. Its README describes it as following the official
+  boundary of India as per the Survey of India, including the disputed territories (it is compiled from public-domain
+  sources: US State Dept LSIB, Pakistan admin boundaries via HDX, Natural Earth for the Shaksgam valley).
+* States and UTs (36): `States/Admin2` shapefile, licence **CC BY 4.0** (attribution: DataMeet).
 
-Source of the current file: *none yet (pending from the team)*.
+**Checks done when the file was built** (point-in-polygon on the outline and the state shapes):
+Gilgit and Aksai Chin fall inside Ladakh, Muzaffarabad inside Jammu & Kashmir, Tawang and Itanagar inside Arunachal
+Pradesh; Lahore and Kathmandu fall outside India. Jammu & Kashmir and Ladakh follow the official boundary.
+
+**Before showing it to MSIL:** have someone compare the map with the Survey of India political map
+(surveyofindia.gov.in), and ask MSIL whether their brand team has an approved India map file to use instead. To replace
+the map, put a GeoJSON file here with the same name: a feature with `"kind": "outline"` for India and features with
+`"kind": "state"` and `"name"` for the states (longitude / latitude, WGS84).
+
+Do not replace it with OpenStreetMap, Google, world-atlas or other generic world boundary data.

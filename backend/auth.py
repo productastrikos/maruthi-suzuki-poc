@@ -61,20 +61,20 @@ PERMS = {
 INVITES = {"network_admin": list(ROLES), "dealer_admin": ["workshop_manager"],
            "workshop_manager": ["supervisor", "technician"]}
 
-DEMO_USERS = [   # id, name shown, person, role, phone, email, scope type, scope ref, technician-register id
-    ("U-ND", "Network Admin, ND", "ND network team", "network_admin", None, "nd.admin@msil.demo", "all", None, None),
-    ("U-DPM", "DPM Service, HO", "DPM Service", "ho_viewer", None, "dpm.service@msil.demo", "all", None, None),
-    ("U-RSM", "RSM, RO Bengaluru South", "RSM Bengaluru South", "regional_viewer", None, "rsm.blr@msil.demo", "ro", "RO-BLR", None),
-    ("U-DA", "Dealer Admin, Dealer Group S-01", "Dealer Admin", "dealer_admin", "+919800000101", None, "dealer", "S01", None),
-    ("U-WM", f"Works Manager, {SITE_NAME}", "Anil K", "workshop_manager", "+919800000102", None, "outlet", PILOT_OUTLET, "T-04"),
-    ("U-SUP", f"Supervisor Vinod R, {SITE_NAME}", "Vinod R", "supervisor", "+919800000103", None, "outlet", PILOT_OUTLET, "T-03"),
-    ("U-TECH", f"Technician Suresh M, {SITE_NAME}", "Suresh M", "technician", "+919800000104", None, "outlet", PILOT_OUTLET, "T-01"),
+DEMO_USERS = [   # id, name shown, person, role, phone, email, scope type, scope ref, technician-register id, username
+    ("U-ND", "Network Admin, ND", "ND network team", "network_admin", None, "nd.admin@msil.demo", "all", None, None, "nd.admin"),
+    ("U-DPM", "DPM Service, HO", "DPM Service", "ho_viewer", None, "dpm.service@msil.demo", "all", None, None, "ho.dpm"),
+    ("U-RSM", "RSM, RO Bengaluru South", "RSM Bengaluru South", "regional_viewer", None, "rsm.blr@msil.demo", "ro", "RO-BLR", None, "regional.head"),
+    ("U-DA", "Dealer Admin, Dealer Group S-01", "Dealer Admin", "dealer_admin", "+919800000101", "dealer.s01@demo", "dealer", "S01", None, "dealer.admin"),
+    ("U-WM", f"Works Manager, {SITE_NAME}", "Anil K", "workshop_manager", "+919800000102", None, "outlet", PILOT_OUTLET, "T-04", "works.manager"),
+    ("U-SUP", f"Supervisor Vinod R, {SITE_NAME}", "Vinod R", "supervisor", "+919800000103", None, "outlet", PILOT_OUTLET, "T-03", "supervisor"),
+    ("U-TECH", f"Technician Suresh M, {SITE_NAME}", "Suresh M", "technician", "+919800000104", None, "outlet", PILOT_OUTLET, "T-01", "technician"),
 ]
-DEMO_PASSWORD = "demo1234"
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "Astrikos2026")      # one demo password for every account (demo only)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, person TEXT, role TEXT NOT NULL, phone TEXT, email TEXT, pw_hash TEXT,
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, person TEXT, role TEXT NOT NULL, phone TEXT, email TEXT, pw_hash TEXT, username TEXT,
     scope_type TEXT NOT NULL, scope_ref TEXT, tech_id TEXT, lang TEXT DEFAULT 'en', created_by TEXT, created_at REAL,
     active INTEGER NOT NULL DEFAULT 1, source TEXT DEFAULT 'seed'
 );
@@ -110,10 +110,10 @@ def _norm_phone(p):
 
 
 def seed_users(db: Database, now):
-    for uid, name, person, role, phone, email, st, sref, tech in DEMO_USERS:
-        db.x("INSERT OR IGNORE INTO users(id, name, person, role, phone, email, pw_hash, scope_type, scope_ref, tech_id, created_by, "
-             "created_at, source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'seed')",
-             (uid, name, person, role, phone, email, _pw(DEMO_PASSWORD) if email else None, st, sref, tech, "Seed", now))
+    for uid, name, person, role, phone, email, st, sref, tech, username in DEMO_USERS:
+        db.x("INSERT OR IGNORE INTO users(id, name, person, role, phone, email, pw_hash, username, scope_type, scope_ref, tech_id, created_by, "
+             "created_at, source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'seed')",
+             (uid, name, person, role, phone, email, _pw(DEMO_PASSWORD), username, st, sref, tech, "Seed", now))
 
 
 class Auth:
@@ -147,10 +147,12 @@ class Auth:
             raise ValueError("Wrong code. Try again.")
         return self._session(u)
 
-    def login_password(self, email, password):
-        u = self.db.one("SELECT * FROM users WHERE lower(email)=lower(?) AND active=1", (str(email or "").strip(),))
+    def login_password(self, login, password):
+        """Username or email + password."""
+        v = str(login or "").strip().lower()
+        u = self.db.one("SELECT * FROM users WHERE (lower(username)=? OR lower(email)=?) AND active=1", (v, v))
         if not u or not _pw_ok(str(password or ""), u["pw_hash"]):
-            raise ValueError("Wrong email or password")
+            raise ValueError("Wrong username or password")
         return self._session(u)
 
     def demo_login(self, user_id):
@@ -163,7 +165,7 @@ class Auth:
         rows = self.db.q("SELECT * FROM users WHERE source='seed' AND active=1")
         order = [d[0] for d in DEMO_USERS]
         rows.sort(key=lambda r: order.index(r["id"]) if r["id"] in order else 99)
-        return [{**self.public(r), "login": r["email"] or r["phone"]} for r in rows]
+        return [{**self.public(r), "login": r["email"] or r["phone"], "username": r.get("username"), "phone": r["phone"]} for r in rows]
 
     def logout(self, token):
         self.db.x("DELETE FROM auth_sessions WHERE token_hash=?", (hashlib.sha256(token.encode()).hexdigest(),))
@@ -226,7 +228,7 @@ class Auth:
                 "scope_ref": u["scope_ref"], "outlet": u["scope_ref"] if u["scope_type"] == "outlet" else None,
                 "tech_id": u.get("tech_id"), "lang": u.get("lang") or "en",
                 "perms": sorted(p for p, roles in PERMS.items() if u["role"] in roles),
-                "invites": INVITES.get(u["role"], []), "site_name": SITE_NAME}
+                "invites": INVITES.get(u["role"], []), "site_name": SITE_NAME, "username": u.get("username")}
 
     # ------------------------------------------------------------ users (invite)
     def users(self, user):
@@ -257,8 +259,12 @@ class Auth:
         else:
             st, sref = "all", None
         uid = "U-" + secrets.token_hex(3).upper()
-        self.db.x("INSERT INTO users(id, name, person, role, phone, email, scope_type, scope_ref, created_by, created_at, source) "
-                  "VALUES(?,?,?,?,?,?,?,?,?,?, 'user')", (uid, name, name, role, phone or None, email, st, sref, user["id"], now))
+        username = re.sub(r"[^a-z0-9]+", ".", name.lower()).strip(".")[:24] or uid.lower()
+        if self.db.one("SELECT id FROM users WHERE username=?", (username,)):
+            username = f"{username}.{uid[-3:].lower()}"
+        self.db.x("INSERT INTO users(id, name, person, role, phone, email, pw_hash, username, scope_type, scope_ref, created_by, created_at, "
+                  "source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'user')",
+                  (uid, name, name, role, phone or None, email, _pw(DEMO_PASSWORD), username, st, sref, user["id"], now))
         self.audit(user, "user", uid, "role", None, role, action="invited")
         return self.public(self.db.one("SELECT * FROM users WHERE id=?", (uid,)))
 

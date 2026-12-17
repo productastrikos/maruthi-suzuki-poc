@@ -10,9 +10,11 @@ export const F = '#/floor'
 export const go = (h: string) => { window.location.hash = h }
 
 // ------------------------------------------------------------------ header: title, language, help (same top-right spot)
-export function FloorHeader({ title, help, onBack }: { title: string; help: HelpTopic; onBack?: () => void }) {
+/** Language switch + help button: the same top-right spot on every shop-floor screen. */
+export function HeaderTools({ help, compact }: { help: HelpTopic; compact?: boolean }) {
   const lang = useLang()
   const me = getUser()
+  const [open, setOpen] = useState(false)
   const pick = async (l: Lang) => {
     setLang(l, me?.id)
     if (me) {
@@ -20,13 +22,30 @@ export function FloorHeader({ title, help, onBack }: { title: string; help: Help
     }
   }
   return (
+    <div className="fl-tools">
+      {compact ? (
+        <div className="fl-lang-pop">
+          <button className="fl-lang-cur" onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} aria-label={t('lang')}>
+            🌐 {LANGS.find(([l]) => l === lang)?.[1]}</button>
+          {open && <div className="fl-lang-menu" role="menu">{LANGS.map(([l, label]) => (
+            <button key={l} role="menuitem" className={lang === l ? 'on' : ''} onClick={() => { pick(l); setOpen(false) }}>{label}</button>))}</div>}
+        </div>
+      ) : (
+        <div className="fl-lang" role="group" aria-label={t('lang')}>
+          {LANGS.map(([l, label]) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => pick(l)}>{label}</button>)}
+        </div>
+      )}
+      <HelpButton topic={help} />
+    </div>
+  )
+}
+
+export function FloorHeader({ title, help, onBack }: { title: string; help: HelpTopic; onBack?: () => void }) {
+  return (
     <header className="fl-head">
       {onBack && <button className="fl-iconbtn" onClick={onBack} aria-label={t('btn.back')}>‹</button>}
       <div className="fl-title">{title}</div>
-      <div className="fl-lang" role="group" aria-label={t('lang')}>
-        {LANGS.map(([l, label]) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => pick(l)}>{label}</button>)}
-      </div>
-      <HelpButton topic={help} />
+      <HeaderTools help={help} compact />
     </header>
   )
 }
@@ -35,12 +54,12 @@ export function FloorHeader({ title, help, onBack }: { title: string; help: Help
 export function BottomBar({ active }: { active: string }) {
   useLang()
   const items: [string, (p: { size?: number }) => React.ReactNode, Key][] = [
-    ['home', IHome, 'nav.home'], ['scan', IQr, 'nav.scan'], ['work', IWrench, 'nav.workDone'], ['broken', IAlert, 'nav.broken'], ['jobs', IList, 'nav.jobs']]
+    ['home', IHome, 'nav.home'], ['work', IWrench, 'nav.workDone'], ['scan', IQr, 'nav.scan'], ['broken', IAlert, 'nav.broken'], ['jobs', IList, 'nav.jobs']]
   return (
     <nav className="fl-bar">
       {items.map(([id, Icon, k]) => (
-        <a key={id} href={`${F}/${id}`} className={active === id ? 'on' : ''} aria-current={active === id ? 'page' : undefined}>
-          <Icon size={24} /><span>{t(k)}</span>
+        <a key={id} href={`${F}/${id}`} className={`${active === id ? 'on' : ''} ${id === 'scan' ? 'fl-scan-btn' : ''}`} aria-current={active === id ? 'page' : undefined}>
+          <i><Icon size={id === 'scan' ? 28 : 23} /></i><span>{t(k)}</span>
         </a>))}
     </nav>
   )

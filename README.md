@@ -14,19 +14,23 @@ This demo has two parts:
 Everyone signs in personally (no shared accounts, no "Signed in as" dropdown). Sign-in lives in `backend/auth.py` and
 `frontend/src/auth.ts` so it can be swapped for MSIL's production sign-in later.
 
-* **Outlet staff:** mobile number + OTP. The OTP is mocked: it is always **123456**.
-* **MSIL users:** email + password (demo password **demo1234**).
-* The sign-in screen has a **Demo accounts** panel (labelled *Demo only*) for one-tap sign-in:
+Three ways in on the sign-in screen:
 
-| Demo account | Role | Signs in with | Lands on |
+* **Single sign-on (demo):** one tile per role, one click (in production this becomes MSIL's own sign-in).
+* **Username & password:** every demo account uses the password **Astrikos2026** (set `DEMO_PASSWORD` to change it).
+* **Mobile OTP** for workshop staff: the code is always **123456** in the demo.
+
+| Role | Username | Mobile (OTP) | Opens |
 |---|---|---|---|
-| Network Admin, ND | network_admin | nd.admin@msil.demo | Machine health (landing) · Master lists, Audit log, Users |
-| DPM Service, HO | ho_viewer | dpm.service@msil.demo | Machine health across the network (all India, read-only) |
-| RSM, RO Bengaluru South | regional_viewer | rsm.blr@msil.demo | Landing filtered to RO Bengaluru (read-only) |
-| Dealer Admin, Dealer Group S-01 | dealer_admin | 98000 00101 + OTP | Landing filtered to the dealer's 15 outlets |
-| Works Manager, Pilot workshop | workshop_manager | 98000 00102 + OTP | Machines register (desktop) · Approvals; shop-floor home on a phone |
-| Supervisor Vinod R, Pilot workshop | supervisor | 98000 00103 + OTP | Shop-floor home with approvals for small jobs |
-| Technician Suresh M, Pilot workshop | technician | 98000 00104 + OTP | Shop-floor home only (no vendors, contracts, dashboards) |
+| Network Admin, ND | `nd.admin` | – | Network dashboard, Master lists, Audit log, Users |
+| HO, DPM | `ho.dpm` | – | Network dashboard, all India (read-only) |
+| RO, RSM (regional head) | `regional.head` | – | Network dashboard, RO Bengaluru only |
+| Dealer Admin, Dealer Group S-01 | `dealer.admin` | 98000 00101 | Dealer dashboard, own 15 outlets |
+| Works Manager, Pilot workshop | `works.manager` | 98000 00102 | Workshop dashboard (phone view on a phone) |
+| Supervisor Vinod R | `supervisor` | 98000 00103 | Phone app with approvals, link to the dashboard |
+| Technician Suresh M | `technician` | 98000 00104 | Phone app only |
+
+On a desktop browser the phone app is shown inside a phone frame; on a real phone it fills the screen.
 
 Every API call is checked on the server against the role's permissions and the user's scope (all India, an RO, a parent
 dealer or one outlet): see `RULES` in `backend/app.py` and `PERMS` in `backend/auth.py`. The **audit log** records who
@@ -48,10 +52,12 @@ requests. Download the template (.xlsx), fill it, upload it: row-level errors, t
 then *Publish* creates a new version. *Add machine* offers only the types allowed for the outlet's format; workshops can
 ask for a new type. Duplicate make + serial is blocked. Machines are deactivated with a reason, never deleted.
 
-**Landing page and map.** HO / RO / dealer users land on *Machine health across the network* (scope-filtered). The map is
-drawn only from `frontend/public/maps/india_official.geojson` (Survey of India outline, to be supplied by the team; see
-`frontend/public/maps/README.md`). Until that file exists the page shows "Official India map file pending" and a region
-grid. There is no tile layer or world boundary data in the app. Benefits figures come from `config/benefits.json` and
+**Landing page and GIS map.** HO / RO / dealer users land on *Machine health across the network* (scope-filtered). The
+map is drawn as SVG from `frontend/public/maps/india_official.geojson`: India's official outline (as per the Survey of
+India, with Jammu & Kashmir and Ladakh in full) and its 36 states and UTs, from DataMeet (see
+`frontend/public/maps/README.md` for source, licence and checks). Zoom, pan, click a state to zoom to it, layer toggles,
+hover details. No tile layer, no world boundary data. Have the map checked against the Survey of India political map
+before it is shown to MSIL. Benefits figures come from `config/benefits.json` and
 are labelled *Estimate*.
 
 **Phone view (shop floor).** `#/floor`: Home with four big buttons (Machine not working, Work done, My jobs, Scan

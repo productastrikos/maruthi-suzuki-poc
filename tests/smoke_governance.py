@@ -49,7 +49,11 @@ with TestClient(appmod.app) as c:
     check(c.post("/api/v1/auth/otp/verify", json={"phone": "9800000104", "otp": "000000"}).status_code == 422, "wrong OTP refused")
     check(c.post("/api/v1/auth/otp/verify", json={"phone": "9800000104", "otp": "123456"}).json()["user"]["role"] == "technician",
           "OTP 123456 signs in the technician")
-    check(c.post("/api/v1/auth/login", json={"email": "dpm.service@msil.demo", "password": "demo1234"}).status_code == 200, "HO email login")
+    check(c.post("/api/v1/auth/login", json={"email": "dpm.service@msil.demo", "password": "Astrikos2026"}).status_code == 200, "HO email login")
+    check(c.post("/api/v1/auth/login", json={"username": "regional.head", "password": "Astrikos2026"}).json()["user"]["role"] == "regional_viewer",
+          "username + password (regional head)")
+    check(c.post("/api/v1/auth/login", json={"username": "technician", "password": "Astrikos2026"}).json()["user"]["role"] == "technician",
+          "outlet staff can also use username + password")
     check(c.post("/api/v1/auth/login", json={"email": "dpm.service@msil.demo", "password": "x"}).status_code == 422, "wrong password refused")
     T, S, W, D, R, H, N = (tok[k] for k in ("technician", "supervisor", "workshop_manager", "dealer_admin", "regional_viewer", "ho_viewer",
                                             "network_admin"))
