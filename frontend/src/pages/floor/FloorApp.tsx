@@ -7,7 +7,7 @@ import { notifyChanged } from '../../flow'
 import { dateTimeIST, timeIST } from '../../format'
 import { dueWords, initLang, plainTask, t, useLang, type Key } from '../../i18n'
 import en from '../../i18n/en'
-import { CatIcon, IAlert, ICheckCircle, IList, ILogout, IPlus, IQr, IWrench } from '../../icons'
+import { CatIcon, IAlert, ICheckCircle, IGrid, IList, ILogout, IPlus, IQr, IWrench } from '../../icons'
 import { StatusChip, machineStatus, type StatusKind } from '../../status'
 import { ApprovalView } from './ApprovalView'
 import { BottomBar, CameraCapture, Choices, F, FloorHeader, NumberPad, QrScanner, VoiceNote, go, type HelpTopic, type Shot, type Voice } from './kit'
@@ -100,6 +100,7 @@ function Home({ me }: { me: Me }) {
           : <div className="fl-note">{t('home.none')}</div>}
         {d && d.jobs.length > 5 && <a className="fl-btn full" href={`${F}/jobs`}>{t('home.more', { n: d.jobs.length })}</a>}
       </section>
+      {manager && <a className="fl-btn full" href="#/equipment" style={{ marginTop: 18 }}><IGrid size={20} /> Open the workshop dashboard</a>}
       <div className="fl-who">{t('signedInAs', { name: me.person || me.name })} · <button className="fl-link" onClick={() => { clearSession(); go('#/login') }}><ILogout size={15} /> {t('signOut')}</button>
         <span className="src-badge src-demo" style={{ marginLeft: 8 }}>{t('demoData')}</span></div>
     </Shell>

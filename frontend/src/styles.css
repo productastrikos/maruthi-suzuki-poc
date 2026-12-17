@@ -599,3 +599,6 @@ table.plan-edit td { vertical-align: middle; padding: 6px 8px; }
 .ap-row.on { background: #eaf0fd; }
 .ask-type { margin-top: 10px; border: 1px dashed #c9d7f7; border-radius: 12px; padding: 12px; display: grid; gap: 8px; background: #f5f8ff; }
 .tile-pick .card-sub { font-size: 11px; }
+.login-opens { font-size: 12px; font-weight: 700; margin-top: 2px; }
+.login-opens.desk { color: #2a56c6; }
+.login-opens.phone { color: #0f7a45; }

@@ -6,6 +6,14 @@ import { setSession, type Me } from '../auth'
 import { LANGS, initLang, setLang, t, useLang } from '../i18n'
 import { homeFor, ROLE_LABEL } from '../roles'
 
+// what each demo account opens first
+const OPENS: Record<string, [string, string]> = {
+  network_admin: ['Opens: network dashboard + master lists', 'desk'], ho_viewer: ['Opens: network dashboard (all India)', 'desk'],
+  regional_viewer: ['Opens: network dashboard (own region)', 'desk'], dealer_admin: ['Opens: dealer dashboard (own outlets)', 'desk'],
+  workshop_manager: ['Opens: workshop dashboard (desktop) · phone view on a phone', 'desk'],
+  supervisor: ['Opens: shop-floor phone app (dashboard link inside)', 'phone'], technician: ['Opens: shop-floor phone app only', 'phone'],
+}
+
 export default function Login() {
   const lang = useLang()
   const [tab, setTab] = useState<'outlet' | 'msil'>('outlet')
@@ -72,6 +80,7 @@ export default function Login() {
               <button key={a.id} disabled={busy} onClick={() => run(async () => done(await postJSON('/api/v1/auth/demo-login', { user_id: a.id })))}>
                 <span className="login-demo-name">{a.name}</span>
                 <span className="card-sub">{ROLE_LABEL[a.role as keyof typeof ROLE_LABEL]} · {a.login}</span>
+                <span className={`login-opens ${OPENS[a.role]?.[1] ?? ''}`}>{OPENS[a.role]?.[0]}</span>
               </button>))}
           </div>
         </div>
