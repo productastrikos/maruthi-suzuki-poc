@@ -177,7 +177,7 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
             </table>
           </div>
           <div><button type="button" className="btn btn-sm" onClick={() => setPlan([...plan, { task: '', every_days: 90, remind_days: 7, due: addDays(todayISO(), 90), vendor_id: '' }])}>＋ Add task</button></div>
-          {!plan.length && <div className="hint tone-warn">No planned task: this equipment will never show up in service dues.</div>}
+          {!plan.length && <div className="hint tone-warn">No planned task: this equipment will never show up in maintenance due.</div>}
           {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
         </>
       )}
@@ -217,7 +217,7 @@ export function EditEquipmentModal({ item, onClose, onDone }: { item: Any; onClo
       </div>
       {tab === 'details' && (
         <>
-          {lift && <div className="hint">Two-post lift: the name and bay come from the workshop bay layout. Maintenance tasks for it are edited under <a href="#/planning">Service dues &amp; planning</a>.</div>}
+          {lift && <div className="hint">Two-post lift: the name and bay come from the workshop bay layout. Maintenance tasks for it are edited under <a href="#/planning">Maintenance due &amp; planning</a>.</div>}
           {!lift && (
             <div className="field"><label>Category</label>
               <select value={catId} onChange={(e) => setCatId(e.target.value)}>
@@ -226,18 +226,18 @@ export function EditEquipmentModal({ item, onClose, onDone }: { item: Any; onClo
               </select></div>
           )}
           <Fields f={f} set={set} lift={lift} tagHint="" />
-          {!lift && <div className="hint">Maintenance tasks and due dates are managed under <a href="#/planning">Service dues &amp; planning</a>.</div>}
+          {!lift && <div className="hint">Maintenance tasks and due dates are managed under <a href="#/planning">Maintenance due &amp; planning</a>.</div>}
         </>
       )}
       {tab === 'qr' && <QrBlock id={item.id} tag={item.asset_tag} />}
       {tab === 'remove' && (item.retired ? (
         <>
-          <div className="hint">This equipment was removed{item.retired_reason ? `: ${item.retired_reason}` : ''}. Restoring puts it back in the register and in service dues.</div>
+          <div className="hint">This equipment was removed{item.retired_reason ? `: ${item.retired_reason}` : ''}. Restoring puts it back in the register and in maintenance due.</div>
           <div><button className="btn btn-primary" disabled={busy} onClick={() => run(() => patchJSON(`/api/v1/equipment/${item.id}`, { retired: false }))}>Restore equipment</button></div>
         </>
       ) : (
         <>
-          <div className="hint">Use this when the machine is sold, scrapped or replaced. Its service history and documents stay on record; it stops appearing in the register, dues and reminders.</div>
+          <div className="hint">Use this when the machine is sold, scrapped or replaced. Its maintenance history and documents stay on record; it stops appearing in the register, dues and reminders.</div>
           <div className="field"><label>Reason</label><input value={reason} maxLength={200} placeholder="e.g. Sold to scrap dealer" onChange={(e) => setReason(e.target.value)} /></div>
           <div><button className="btn" style={{ color: 'var(--red)', borderColor: '#f0b4ae' }} disabled={busy || !reason.trim()}
             onClick={() => { if (confirm(`Remove ${item.name} from the active register?`)) run(() => postJSON(`/api/v1/equipment/${item.id}/retire`, { reason })) }}>Remove from register</button></div>

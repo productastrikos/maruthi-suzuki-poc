@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { usePoll, type Any } from '../api'
-import { KpiCard } from '../components'
+import { DataBadge, KpiCard } from '../components'
 import { dateTimeIST, inr, num } from '../format'
 import { IAlert, ICheckCircle, IClock, IInfo, ILift, IRupee, IZap } from '../icons'
 
@@ -41,6 +41,7 @@ function LiftCard({ l }: { l: Any }) {
           <span className="mon-swatch" style={{ background: SERIES[l.id] || 'var(--faint)' }} />
           <div className="card-title">{l.name}</div>
         </div>
+        <DataBadge />
       </div>
 
       <div className="mon-group-lbl">Readings</div>
@@ -85,7 +86,7 @@ function DownExplained({ l }: { l: Any }) {
           <div className="card-title">Why {l.id} is shown as down</div>
           <div className="card-sub">{d.rule}</div>
         </div>
-        <a className="btn btn-sm" href={`#/ticket/${d.ticket.id}`}>Open ticket</a>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><DataBadge /><a className="btn btn-sm" style={{ whiteSpace: 'nowrap' }} href={`#/ticket/${d.ticket.id}`}>Open ticket</a></div>
       </div>
       <div className="table-wrap">
         <table className="t">
@@ -113,7 +114,7 @@ function EnergyChart({ days, ids }: { days: Any[]; ids: string[] }) {
     <div className="card">
       <div className="card-head">
         <div><div className="card-title">Daily motor energy · last 14 days</div><div className="card-sub">kWh per lift per day, from each lift's energy meter · today so far</div></div>
-        <button className="btn btn-sm" onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show table'}</button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><DataBadge /><button className="btn btn-sm" onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show table'}</button></div>
       </div>
       {table ? (
         <div className="table-wrap">

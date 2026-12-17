@@ -40,12 +40,12 @@ export function PlanTaskModal({ plan, onClose, onDone }: { plan: Any | null; onC
     } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
   }
   const remove = async () => {
-    if (!confirm('Remove this planned task? Its past service records stay on file.')) return
+    if (!confirm('Remove this planned task? Its past maintenance records stay on file.')) return
     setBusy(true)
     try { await deleteJSON(`/api/v1/plans/${plan!.id}`); onDone(); notifyChanged(); onClose() } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
   }
   return (
-    <Modal title={editing ? 'Edit planned task' : 'Add planned task'} sub={editing ? `${plan.asset.name}` : 'Schedule a recurring service for an equipment'} onClose={onClose}
+    <Modal title={editing ? 'Edit planned task' : 'Add planned task'} sub={editing ? `${plan.asset.name}` : 'Schedule recurring maintenance for a machine'} onClose={onClose}
       footer={<>
         {editing && <button className="btn" style={{ color: 'var(--red)', marginRight: 'auto' }} disabled={busy} onClick={remove}>Remove task</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
@@ -68,13 +68,13 @@ export function PlanTaskModal({ plan, onClose, onDone }: { plan: Any | null; onC
           <select value={vendor} onChange={(e) => setVendor(e.target.value)}>
             <option value="">In-house team</option>{vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
       </div>
-      {editing && <div className="hint">After a service is marked done, the next due date moves forward by the repeat interval automatically.</div>}
+      {editing && <div className="hint">After maintenance is marked done, the next due date moves forward by the repeat interval automatically.</div>}
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
     </Modal>
   )
 }
 
-// ------------------------------------------------------------------ month calendar of planned services
+// ------------------------------------------------------------------ month calendar of planned maintenance
 function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void }) {
   const t = todayISO()
   const [ym, setYm] = useState<[number, number]>([Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1])
@@ -149,13 +149,13 @@ export default function Planning() {
     <>
       <div className="page-head">
         <div>
-          <h2>Service Dues &amp; Planning</h2>
-          <div className="sub">Planned maintenance for every equipment · the next due date moves forward each time a service is marked done</div>
+          <h2>Maintenance Due &amp; Planning</h2>
+          <div className="sub">Planned maintenance for every equipment · the next due date moves forward each time maintenance is marked done</div>
         </div>
         <button className="btn btn-primary" onClick={() => setEditing('new')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Add planned task</button>
       </div>
 
-      {!k ? <div className="loading">Loading service plan…</div> : (
+      {!k ? <div className="loading">Loading maintenance plan…</div> : (
         <>
           <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
             <KpiCard icon={<IAlert />} title="Overdue" value={k.overdue} subs={[{ lbl: 'Equipment', val: k.equipment_with_overdue }, { lbl: 'Of tasks', val: k.total }]}
@@ -165,7 +165,7 @@ export default function Planning() {
             <KpiCard icon={<ICalendar />} title="Planned Tasks" value={k.total} subs={[{ lbl: 'Later than 30 d', val: k.scheduled }, { lbl: 'Contracts', val: amc.data?.contracts.length ?? '–' }]}
               status={{ text: 'ALL EQUIPMENT', tone: 'muted' }} />
             <KpiCard icon={<IWrench />} title="Completed · 30 days" value={k.completed_30d} subs={[{ lbl: 'Next due', val: 'auto-updated' }]}
-              status={{ text: 'SEE SERVICE RECORDS', tone: 'muted' }} link="#/service" />
+              status={{ text: 'SEE MAINTENANCE RECORDS', tone: 'muted' }} link="#/service" />
           </div>
 
           <div className="card">
@@ -176,7 +176,7 @@ export default function Planning() {
               </div>
               {tab === 'schedule' && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input className="search" placeholder="Search equipment or task…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search service plan" />
+                  <input className="search" placeholder="Search equipment or task…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search maintenance plan" />
                   <select className="role-select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Equipment group">
                     <option value="">All groups</option>{groups.map((g) => <option key={g}>{g}</option>)}</select>
                   <div className="tabs">{STATES.map(([v, l]) => <button key={v} className={`tab ${state === v ? 'active' : ''}`} onClick={() => setState(v)}>{l}</button>)}</div>

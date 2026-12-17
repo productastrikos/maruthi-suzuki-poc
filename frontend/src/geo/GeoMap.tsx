@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { complianceColor, type Workshop } from '../data/network'
+import { DataBadge } from '../components'
 
 const TILE_URL = import.meta.env.VITE_MAP_TILES as string | undefined
   || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
@@ -61,5 +62,10 @@ export default function GeoMap({ workshops, height = 520, focusKey }: { workshop
     setTimeout(() => m.invalidateSize(), 50)
   }, [workshops, focusKey])
 
-  return <div ref={el} style={{ height, width: '100%', borderRadius: '0 0 12px 12px' }} />
+  return (
+    <div className="map-wrap">
+      <div ref={el} style={{ height, width: '100%', borderRadius: '0 0 12px 12px' }} />
+      <DataBadge label="Demo network" />
+    </div>
+  )
 }

@@ -4,7 +4,7 @@
   service dues and planning ........ Planner.planning (+ plan CRUD)
   alerts and reminders ............. Planner.reminders
   service completion ............... Planner.complete / resolve_ticket / records (documents are optional)
-  documents (challans, POs, ...) ... Planner.add_documents / documents (uploaded from the tablet or the dashboard)
+  documents (challans, POs, ...) ... Planner.add_documents / documents (uploaded from the shop-floor screens or the dashboard)
 
 Everything a user creates here (registered equipment, edited plans, completed services and their documents)
 is kept across demo re-seeds: see export_user_data / import_user_data, used by seed.py.
@@ -33,10 +33,11 @@ MAX_PROOFS = 5
 ALLOWED_MIME = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 MAGIC = {"application/pdf": (b"%PDF",), "image/png": (b"\x89PNG",), "image/jpeg": (b"\xff\xd8\xff",), "image/webp": (b"RIFF",)}
 PROOF_KINDS = ("invoice", "challan", "po", "service_report", "photo", "certificate", "other")
-DOC_LABEL = {"invoice": "Invoice", "challan": "Delivery challan", "po": "Purchase order", "service_report": "Service report",
+DOC_LABEL = {"invoice": "Invoice", "challan": "Delivery challan", "po": "Purchase order", "service_report": "Maintenance report",
              "photo": "Photo", "certificate": "Certificate", "other": "Document"}
 CRITICALITY = ("Low", "Medium", "High", "Critical")
-SERVICE_KINDS = ("Planned service", "Calibration", "Inspection", "Other service")
+SERVICE_KINDS = ("Planned maintenance", "Calibration", "Inspection", "Other maintenance")
+OLD_KINDS = {"Planned service": "Planned maintenance", "Other service": "Other maintenance"}
 EVERY_LABEL = {1: "Daily", 7: "Weekly", 30: "Monthly", 91: "Quarterly", 182: "Half-yearly", 365: "Yearly"}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -107,7 +108,7 @@ LIFT_TASKS = [   # key, task, every (days), remind (days before), earliest / lat
 EQ_PLANS = {
     "EQ-01": [("Quarterly PM visit: cameras, targets, turntables and field calibration (AMC)", 91, 7, 26, "V-01"),
               ("Camera lens and target cleaning", 30, 3, 3, None)],
-    "EQ-02": [("Half-yearly PM: shaft and flange service, self-calibration (AMC)", 182, 14, 84, "V-01"),
+    "EQ-02": [("Half-yearly PM: shaft and flange cleaning and lubrication, self-calibration (AMC)", 182, 14, 84, "V-01"),
               ("Self-calibration with test weight", 30, 3, 12, None)],
     "EQ-05": [("Annual NABL calibration certificate (AMC)", 365, 30, 150, "V-04"),
               ("Check visit: leak test, HC residue and zero check", 182, 14, 41, "V-04")],
@@ -160,7 +161,7 @@ def seed_plans(db, now):
             continue
         cat = (EQUIPMENT_BY_ID.get(aid) or {}).get("cat_id")
         who = VENDOR_BY_ID[vendor]["name"] if vendor in VENDOR_BY_ID else "Ramesh K" if cat in ELECTRICAL else "Suresh M"
-        hist.append((aid, ts, "Planned service", vendor, task, 600.0 if vendor else None, uid, pid, who))   # vendor visit charge
+        hist.append((aid, ts, "Planned maintenance", vendor, task, 600.0 if vendor else None, uid, pid, who))   # vendor visit charge
     db.many("INSERT INTO service_log(asset_id, ts, kind, vendor_id, summary, cost, uid, plan_id, done_by, source) "
             "VALUES(?,?,?,?,?,?,?,?,?, 'seed')", hist)
 
@@ -201,7 +202,7 @@ def seed_samples(db, now, tickets):
         ts = day0(now) - ago * DAY + 11 * 3600
         uid = f"SR-S{plan[-4:].replace('-', '')}"
         db.x("INSERT INTO service_log(asset_id, ts, kind, vendor_id, summary, cost, uid, plan_id, done_by, source) "
-             "VALUES(?,?,?,?,?,?,?,?,?, 'seed')", (aid, ts, "Planned service", who if who in VENDOR_BY_ID else None, summary, cost,
+             "VALUES(?,?,?,?,?,?,?,?,?, 'seed')", (aid, ts, "Planned maintenance", who if who in VENDOR_BY_ID else None, summary, cost,
                                                    uid, plan, name))
         dt = time.strftime("%d %b %Y", time.gmtime(ts + IST_OFFSET))
         head = "SAMPLE TAX INVOICE" if kind == "invoice" else "SAMPLE SERVICE REPORT"
@@ -422,8 +423,16 @@ class Planner:
         now = now or time.time()
         items = self._equipment_items(now, include_retired=include_retired)
         live = [i for i in items if not i["retired"]]
+        # count machines (units), not item types: each open breakdown takes one unit of a multi-unit item out of use
+        u_down = u_limited = 0
+        for i in live:
+            d = min(i["qty"], sum(1 for t in i["open_tickets"] if t["impact"] == "down"))
+            u_down += d
+            u_limited += min(i["qty"] - d, sum(1 for t in i["open_tickets"] if t["impact"] == "limited"))
+        units = sum(i["qty"] for i in live)
         return {"items": items, "kpis": {
-            "items": len(live), "units": sum(i["qty"] for i in live),
+            "items": len(live), "units": units,
+            "units_running": units - u_down - u_limited, "units_limited": u_limited, "units_down": u_down,
             "running": sum(1 for i in live if i["status"] == "running"),
             "limited": sum(1 for i in live if i["status"] == "limited"),
             "down": sum(1 for i in live if i["status"] == "down"),
@@ -553,7 +562,7 @@ class Planner:
             "completed_30d": self.db.one("SELECT COUNT(*) n FROM service_log WHERE ts > ? AND ts <= ? AND kind != 'Contract renewed'",
                                          (now - 30 * DAY, now))["n"]}}
 
-    # ------------------------------------------------------------ documents (optional on completion; challans / POs from the tablet)
+    # ------------------------------------------------------------ documents (optional on completion; challans / POs from the shop floor)
     def _check_docs(self, files):
         files = files or []
         if len(files) > MAX_PROOFS:
@@ -592,7 +601,7 @@ class Planner:
             ids.append(pid)
         return ids
 
-    def add_documents(self, asset_id, body, now=None, actor="Technician (tablet)"):
+    def add_documents(self, asset_id, body, now=None, actor="Technician (shop floor)"):
         """File documents against an equipment: delivery challans, purchase orders, invoices, reports or photos."""
         now = now or time.time()
         info = asset_info(asset_id or "")
@@ -671,14 +680,15 @@ class Planner:
         summary = _text(body.get("summary"), "what was done", 400, required=True)
         cost = _num(body.get("cost"), "cost", 0, 10_000_000, default=0.0)
         notes = _text(body.get("notes"), "notes", 500)
-        done_on = _num(body.get("done_on"), "service date", 946684800, 4102444800, default=now)
+        done_on = _num(body.get("done_on"), "maintenance date", 946684800, 4102444800, default=now)
         if done_on > now + DAY:
-            raise ValueError("service date cannot be in the future")
+            raise ValueError("maintenance date cannot be in the future")
         if done_on < now - 400 * DAY:
-            raise ValueError("service date is more than a year ago")
+            raise ValueError("maintenance date is more than a year ago")
         vendor_id, who = self._done_by(body)
         files = self._check_docs(body.get("proofs"))
-        kind = body.get("kind") if body.get("kind") in SERVICE_KINDS else "Planned service"
+        kind = OLD_KINDS.get(body.get("kind"), body.get("kind"))
+        kind = kind if kind in SERVICE_KINDS else "Planned maintenance"
         contract_id = None
         cv = self.cmms.current_contract(asset_id)
         if plan and cv and cv["status"] == "active" and vendor_id == cv["vendor_id"]:
@@ -818,7 +828,8 @@ class Planner:
         week_ago = now - 30 * DAY
         spend = self.db.one("SELECT COALESCE(SUM(cost), 0) s FROM service_log WHERE ts > ? AND kind != 'Contract renewed'", (week_ago,))["s"]
         lifts_down = sum(1 for i in self._equipment_items(now) if i["kind"] == "lift" and i["status"] == "down")
-        return {"register": {"items": eq["items"], "units": eq["units"], "iot": eq["iot"], "down": eq["down"], "lifts_down": lifts_down},
+        return {"register": {"items": eq["items"], "units": eq["units"], "iot": eq["iot"], "down": eq["down"], "lifts_down": lifts_down,
+                             "units_down": eq["units_down"], "units_running": eq["units_running"]},
                 "planning": {"overdue": pl["overdue"], "due_soon": pl["due_soon"], "next_30": pl["next_30"], "total": pl["total"]},
                 "alerts": {"critical": rem["critical"], "warning": rem["warning"], "contracts": rem["contracts"]},
                 "completion": {"breakdowns": rem["breakdowns"], "planned": pl["overdue"] + pl["due_soon"],

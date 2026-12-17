@@ -302,7 +302,7 @@ def seed(now=None, backlog_minutes=20, verbose=True):
             evs.append((resp + 2 * 3600, "waiting_parts", f"Waiting for parts: {', '.join(parts) or 'spares'}", None))
             evs.append((res - 3 * 3600, "in_progress", "Parts received – repair in progress", None))
         evs.append((res, "resolved", f"Resolved – {act}", None))
-        evs.append((t["closed_at"], "closed", "Closed after load test by works manager – lift back in service", "Vinod R"))
+        evs.append((t["closed_at"], "closed", "Closed after load test by works manager – lift back in use", "Vinod R"))
         t["_events"] = evs
 
     # ---- open lift breakdown: GF-L02 tripped mid-lift

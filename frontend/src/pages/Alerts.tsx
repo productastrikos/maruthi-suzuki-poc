@@ -8,10 +8,10 @@ import { IAlert, IBell, ICalendar, IShield, ITicket, IWrench } from '../icons'
 import { CompleteServiceModal, ResolveTicketModal } from '../serviceUi'
 import { PlanTaskModal } from './Planning'
 
-const TABS: [string, string][] = [['all', 'All'], ['service_due', 'Service due'], ['contract_renewal', 'Contracts'], ['breakdown', 'Breakdowns'],
+const TABS: [string, string][] = [['all', 'All'], ['service_due', 'Maintenance due'], ['contract_renewal', 'Contracts'], ['breakdown', 'Breakdowns'],
   ...(SHOW_IOT ? [['iot', 'Lift sensors'] as [string, string]] : [])]
 const TYPE_TAG: Record<string, [string, string]> = {
-  service_due: ['SERVICE DUE', 'b-blue'], contract_renewal: ['CONTRACT', 'b-purple'], breakdown: ['BREAKDOWN', 'b-red'],
+  service_due: ['MAINTENANCE DUE', 'b-blue'], contract_renewal: ['CONTRACT', 'b-purple'], breakdown: ['BREAKDOWN', 'b-red'],
 }
 const SEV_BG: Record<string, string> = { critical: 'var(--red-soft)', warning: 'var(--amber-soft)', info: 'var(--blue-soft)' }
 const SEV_COLOR: Record<string, string> = { critical: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' }
@@ -66,7 +66,7 @@ export default function Alerts() {
           <KpiCard icon={<IBell />} title="Needs Action" value={k.critical + iotCritical}
             subs={SHOW_IOT ? [{ lbl: 'Reminders', val: k.critical }, { lbl: 'Lift alerts', val: iotCritical }] : [{ lbl: 'Critical', val: k.critical }, { lbl: 'To watch', val: k.warning }]}
             status={k.critical + iotCritical ? { text: 'CRITICAL', tone: 'bad' } : { text: 'NOTHING CRITICAL', tone: 'good' }} />
-          <KpiCard icon={<IWrench />} title="Services Overdue" value={k.service_overdue} subs={[{ lbl: 'Due or overdue', val: k.service_due }, { lbl: 'Reminder', val: 'auto' }]}
+          <KpiCard icon={<IWrench />} title="Maintenance Overdue" value={k.service_overdue} subs={[{ lbl: 'Due or overdue', val: k.service_due }, { lbl: 'Reminder', val: 'auto' }]}
             status={k.service_overdue ? { text: 'ESCALATING', tone: 'bad' } : { text: 'ON SCHEDULE', tone: 'good' }} link="#/planning" />
           <KpiCard icon={<IShield />} title="Contracts" value={k.contracts} subs={[{ lbl: 'Window', val: '90 / 60 / 30 d' }, { lbl: 'Email / WhatsApp', val: 'proposed' }]}
             status={k.contracts ? { text: 'RENEWAL TRACKING', tone: 'warn' } : { text: 'ALL ACTIVE', tone: 'good' }} link="#/planning" />
@@ -78,7 +78,7 @@ export default function Alerts() {
 
       {tab !== 'iot' && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-head"><div><div className="card-title">Reminders &amp; follow-ups</div><div className="card-sub">Most urgent first · each one closes when the service is marked done</div></div></div>
+          <div className="card-head"><div><div className="card-title">Reminders &amp; follow-ups</div><div className="card-sub">Most urgent first · each one closes when the maintenance is marked done</div></div></div>
           {!rem.data ? <div className="loading">Loading…</div> : (
             <div className="list" style={{ marginTop: 6 }}>
               {shown.map((r) => {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { KpiCard } from '../components'
+import { DataBadge, KpiCard } from '../components'
 import { complianceColor, DEALERS, PILOT_DEALER_ID, REGIONS, ROS, RO_BY_ID, summarise, WORKSHOPS, type Region } from '../data/network'
 import GeoMap from '../geo/GeoMap'
 import { IActivity, IAlert, IGauge, ILift, IWrench, IGrid } from '../icons'
@@ -48,6 +48,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
           <h2>Dealer Network · {title}</h2>
           <div className="sub">Equipment maintenance across dealer workshops · click a marker for details · filter by region, RO, dealer or compliance</div>
         </div>
+        <DataBadge label="Demo network: illustrative data" />
         <span className="pill-count">{s.workshops} WORKSHOPS · {s.dealers} {s.dealers === 1 ? "DEALER" : "DEALERS"}</span>
       </div>
 
@@ -99,7 +100,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
         </div>
         <div className="grid">
           <div className="card">
-            <div className="card-head"><div><div className="card-title">Compliance by {groupKey === 'ro' ? 'regional office' : 'region'}</div><div className="card-sub">Weighted by equipment count</div></div></div>
+            <div className="card-head"><div><div className="card-title">Compliance by {groupKey === 'ro' ? 'regional office' : 'region'}</div><div className="card-sub">Weighted by equipment count</div></div><DataBadge /></div>
             <div style={{ padding: '10px 0 12px' }}>
               {groups.map((g) => (
                 <div className="bar-row" key={g.id}>
@@ -111,7 +112,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
             </div>
           </div>
           <div className="card">
-            <div className="card-head"><div><div className="card-title">Workshops needing attention</div><div className="card-sub">Lowest compliance in the selection</div></div></div>
+            <div className="card-head"><div><div className="card-title">Workshops needing attention</div><div className="card-sub">Lowest compliance in the selection</div></div><DataBadge /></div>
             <div className="list" style={{ marginTop: 6 }}>
               {[...rows].sort((a, b) => a.compliance - b.compliance).slice(0, 6).map((w) => (
                 <div className="list-item" key={w.id}>
@@ -128,7 +129,7 @@ export default function Network({ initialRegion, initialDealer, roleLabel }: { i
       </div>
 
       <div className="card" style={{ marginTop: 14 }}>
-        <div className="card-head"><div><div className="card-title">Dealers in selection</div><div className="card-sub">Click a dealer to open its view</div></div></div>
+        <div className="card-head"><div><div className="card-title">Dealers in selection</div><div className="card-sub">Click a dealer to open its view</div></div><DataBadge /></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
             <thead><tr><th>Dealer</th><th>Region / RO</th><th className="num">Workshops</th><th className="num">Equipment</th><th className="num">Two-post lifts</th><th>Compliance</th><th className="num">Availability</th><th className="num">Overdue</th><th className="num">Under repair</th><th>Pilot</th></tr></thead>

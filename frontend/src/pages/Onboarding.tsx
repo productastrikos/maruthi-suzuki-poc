@@ -9,8 +9,8 @@ const short = (name: string) => name.replace(`${PILOT_DEALER_NAME} – `, '')
 const USERS = [
   { name: 'Dealer admin', role: 'Parent dealer admin', ws: 'All workshops', mobile: '+91 98••• ••112', status: 'Active' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Hennur', mobile: '+91 99••• ••540', status: 'Active' },
-  { name: 'Maintenance lead', role: 'Technician (tablet)', ws: 'Hennur', mobile: '+91 97••• ••208', status: 'Active' },
-  { name: 'Technician 2', role: 'Technician (tablet)', ws: 'Hennur', mobile: '+91 96••• ••871', status: 'Invited' },
+  { name: 'Maintenance lead', role: 'Technician', ws: 'Hennur', mobile: '+91 97••• ••208', status: 'Active' },
+  { name: 'Technician 2', role: 'Technician', ws: 'Hennur', mobile: '+91 96••• ••871', status: 'Invited' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Hebbal', mobile: '+91 98••• ••336', status: 'Invited' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Whitefield', mobile: '+91 90••• ••724', status: 'Invited' },
 ]
@@ -112,7 +112,7 @@ export default function Onboarding({ step }: { step: number }) {
               <>
                 <div className="grid" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr auto', gap: 12, alignItems: 'end' }}>
                   <F label="Name" value="Technician 2" />
-                  <div className="field"><label>Role</label><select defaultValue="tech"><option value="admin">Parent dealer admin</option><option value="wm">Workshop manager</option><option value="tech">Technician (tablet)</option></select></div>
+                  <div className="field"><label>Role</label><select defaultValue="tech"><option value="admin">Parent dealer admin</option><option value="wm">Workshop manager</option><option value="tech">Technician</option></select></div>
                   <div className="field"><label>Workshop</label><select defaultValue="Hennur">{OUTLETS.map((w) => <option key={w.id}>{short(w.name)}</option>)}</select></div>
                   <F label="Mobile" value="+91 96••• ••871" />
                   <button className="btn btn-primary">Send invite</button>
@@ -141,7 +141,7 @@ export default function Onboarding({ step }: { step: number }) {
                   <div className="card-title">Waiting for RO approval</div>
                   <div className="card-sub" style={{ marginTop: 4 }}>RO Bengaluru checks the dealer code and workshop list. On approval, the workshops are activated and invited users can sign in.</div>
                   <div className="timeline" style={{ padding: '10px 0 0' }}>
-                    {[['Submitted by dealer admin', 'k-opened'], ['RO Bengaluru reviewing', 'k-in_progress'], ['Workshops activated', ''], ['Technicians register equipment on tablets', '']].map(([t, k]) => (
+                    {[['Submitted by dealer admin', 'k-opened'], ['RO Bengaluru reviewing', 'k-in_progress'], ['Workshops activated', ''], ['Technicians add machines from the shop floor', '']].map(([t, k]) => (
                       <div className="tl-item" key={t}><span className={`tl-dot ${k}`} /><div className="tl-text">{t}</div></div>))}
                   </div>
                 </div>
@@ -162,7 +162,7 @@ export default function Onboarding({ step }: { step: number }) {
               ['Parent dealer registers with its MSIL dealer code and verifies by OTP', 'k-assigned'],
               ['Dealer adds its workshops (pin on map) and invites workshop managers and technicians', 'k-assigned'],
               ['Regional office approves – workshops are activated', 'k-in_progress'],
-              ['Technicians register each machine on the tablet and pick the exact type (for example the two-post lift type)', ''],
+              ['Technicians add each machine from the shop floor and pick the exact type (for example the two-post lift type)', ''],
               ['Maintenance schedules, reminders and dashboards start automatically', ''],
             ].map(([t, k], i) => (
               <div className="tl-item" key={i}><span className={`tl-dot ${k}`} /><div className="tl-text">{t}</div></div>

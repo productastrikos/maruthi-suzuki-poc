@@ -242,11 +242,11 @@ class CMMS:
         elif status == "closed":
             if not t["resolved_at"]:
                 sets["resolved_at"] = now
-                sets["action_taken"] = body.get("action_taken") or t["action_taken"] or "Repaired and tested. Returned to service."
+                sets["action_taken"] = body.get("action_taken") or t["action_taken"] or "Repaired and tested. Back in use."
             if not t["responded_at"]:
                 sets["responded_at"] = now
             sets["closed_at"] = now
-            text = "Closed after verification – asset back in service"
+            text = "Closed after verification – machine back in use"
         elif status == "assigned":
             text = "Re-opened"
             sets["resolved_at"] = None

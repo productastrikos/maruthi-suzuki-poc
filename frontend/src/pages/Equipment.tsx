@@ -78,7 +78,7 @@ export default function Equipment({ overview }: { overview: Any }) {
       <div className="page-head">
         <div>
           <h2>Equipment Register</h2>
-          <div className="sub">Every machine in the workshop, with its status and next service · add new equipment or update an existing one</div>
+          <div className="sub">Every machine in the workshop, with its status and next maintenance · add new equipment or update an existing one</div>
         </div>
         <button className="btn btn-primary" onClick={() => setRegistering(true)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Register equipment</button>
       </div>
@@ -88,10 +88,10 @@ export default function Equipment({ overview }: { overview: Any }) {
           <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
             <KpiCard icon={<IGrid />} title="Registered Equipment" value={k.items} unit="items"
               subs={[{ lbl: 'Units', val: k.units }, { lbl: 'Under AMC', val: k.with_amc }]} status={{ text: 'ALL LISTED', tone: 'muted' }} />
-            <KpiCard icon={<IWrench />} title="Running" value={<>{k.running}<small>/ {k.items}</small></>}
-              subs={[{ lbl: 'Limited use', val: k.limited }, { lbl: 'Down', val: k.down }]}
-              status={k.down ? { text: `${k.down} UNDER REPAIR`, tone: 'bad' } : k.limited ? { text: 'LIMITED USE', tone: 'warn' } : { text: 'ALL RUNNING', tone: 'good' }} link="#/service" />
-            <KpiCard icon={<IAlert />} title="Service Due" value={k.overdue + k.due_soon}
+            <KpiCard icon={<IWrench />} title="Running" value={<>{k.units_running}<small>/ {k.units} units</small></>}
+              subs={[{ lbl: 'Limited use', val: k.units_limited }, { lbl: 'Down', val: k.units_down }]}
+              status={k.units_down ? { text: `${k.units_down} UNDER REPAIR`, tone: 'bad' } : k.units_limited ? { text: 'LIMITED USE', tone: 'warn' } : { text: 'ALL RUNNING', tone: 'good' }} link="#/service" />
+            <KpiCard icon={<IAlert />} title="Maintenance Due" value={k.overdue + k.due_soon}
               subs={[{ lbl: 'Overdue', val: k.overdue }, { lbl: 'Due soon', val: k.due_soon }]}
               status={k.overdue ? { text: 'OVERDUE ITEMS', tone: 'bad' } : k.due_soon ? { text: 'DUE SOON', tone: 'warn' } : { text: 'UP TO DATE', tone: 'good' }} link="#/planning" />
             <KpiCard icon={<IShield />} title="AMC / Calibration Cover" value={k.with_amc} unit="items"
@@ -100,7 +100,7 @@ export default function Equipment({ overview }: { overview: Any }) {
 
           <div className="card">
             <div className="card-head">
-              <div><div className="card-title">All equipment</div><div className="card-sub">Mark a service done, edit details or report a breakdown from this list</div></div>
+              <div><div className="card-title">All equipment</div><div className="card-sub">Mark maintenance done, edit details or report a breakdown from this list</div></div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <input className="search" placeholder="Search name, make, serial, location…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search equipment" />
                 <div className="tabs">
@@ -111,7 +111,7 @@ export default function Equipment({ overview }: { overview: Any }) {
             </div>
             <div className="table-wrap" style={{ marginTop: 10 }}>
               <table className="t eq">
-                <thead><tr><th>Equipment</th><th>Make / model</th><th>Serial no.</th><th>Location</th><th>Status</th><th>Next service</th><th>Last service</th><th></th></tr></thead>
+                <thead><tr><th>Equipment</th><th>Make / model</th><th>Serial no.</th><th>Location</th><th>Status</th><th>Next maintenance</th><th>Last maintenance</th><th></th></tr></thead>
                 <tbody>
                   {groups.map((g) => (
                     <GroupRows key={g} g={g}>

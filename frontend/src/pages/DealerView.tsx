@@ -1,5 +1,5 @@
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { KpiCard } from '../components'
+import { DataBadge, KpiCard } from '../components'
 import { complianceColor, DEALER_BY_ID, RO_BY_ID, summarise, WORKSHOPS } from '../data/network'
 import GeoMap from '../geo/GeoMap'
 import { IActivity, IAlert, IGauge, ILift, IWrench, IGrid, IBack } from '../icons'
@@ -43,7 +43,7 @@ export default function DealerView({ dealerId, showBack }: { dealerId: string; s
           <GeoMap workshops={ws} height={430} focusKey={dealerId} />
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Maintenance compliance by outlet</div><div className="card-sub">Tasks done on or before the due date · last 90 days</div></div></div>
+          <div className="card-head"><div><div className="card-title">Maintenance compliance by outlet</div><div className="card-sub">Tasks done on or before the due date · last 90 days</div></div><DataBadge /></div>
           <div style={{ height: 430, padding: '8px 12px 8px 4px' }}>
             <ResponsiveContainer>
               <BarChart data={chart} layout="vertical" margin={{ left: 20 }}>
@@ -61,7 +61,7 @@ export default function DealerView({ dealerId, showBack }: { dealerId: string; s
       </div>
 
       <div className="card">
-        <div className="card-head"><div><div className="card-title">Workshops</div><div className="card-sub">Open the pilot workshop's equipment register</div></div></div>
+        <div className="card-head"><div><div className="card-title">Workshops</div><div className="card-sub">Open the pilot workshop's equipment register</div></div><DataBadge /></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
             <thead><tr><th>Workshop</th><th>Code</th><th>City</th><th className="num">Equipment</th><th className="num">Two-post lifts</th><th>Compliance</th><th className="num">Availability</th><th className="num">Overdue</th><th className="num">Due 7 d</th><th className="num">Under repair</th><th>Data</th></tr></thead>

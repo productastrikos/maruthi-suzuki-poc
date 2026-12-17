@@ -8,7 +8,7 @@ export const ROLES: Role[] = [
   { id: 'ro', label: 'MSIL Regional Office', who: 'RO Bengaluru · South', home: '#/network/South', scope: 'Dealers and workshops mapped to the RO' },
   { id: 'dealer', label: 'Parent Dealer', who: 'Dealer Group S-01', home: '#/dealer/S01', scope: 'Own workshops only' },
   { id: 'workshop', label: 'Workshop', who: 'Pilot workshop', home: '#/equipment', scope: 'Own equipment, schedules and tickets' },
-  { id: 'tech', label: 'Technician', who: 'Tablet app · pilot workshop', home: '#/tablet', scope: 'Register equipment, log maintenance, upload documents' },
+  { id: 'tech', label: 'Technician', who: 'Pilot workshop', home: '#/floor/home', scope: 'Own jobs: add machines, record work done, upload documents' },
 ]
 export const ROLE_BY_ID = Object.fromEntries(ROLES.map((r) => [r.id, r])) as Record<RoleId, Role>
 
@@ -34,6 +34,5 @@ export const ACCESS: Record<string, RoleId[]> = {
   vendors: ['ho', 'ro', 'dealer', 'workshop'],
   onboarding: ['ho', 'ro', 'dealer'],
   devices: ['ho', 'workshop'],
-  tablet: ['workshop', 'tech'],
 }
 export const can = (role: RoleId, area: string) => (ACCESS[area] || []).includes(role)

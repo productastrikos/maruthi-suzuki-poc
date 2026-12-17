@@ -22,7 +22,7 @@ export const tsToIso = (ts: number) => new Date(ts * 1000 + 19800_000).toISOStri
 export interface ProofFile { kind: string; filename: string; mime: string; data: string; size: number }
 
 export const PROOF_KINDS: [string, string][] = [['invoice', 'Invoice'], ['challan', 'Delivery challan'], ['po', 'Purchase order'],
-  ['service_report', 'Service report'], ['photo', 'Photo'], ['certificate', 'Certificate'], ['other', 'Other']]
+  ['service_report', 'Maintenance report'], ['photo', 'Photo'], ['certificate', 'Certificate'], ['other', 'Other']]
 export const KIND_LABEL = Object.fromEntries(PROOF_KINDS) as Record<string, string>
 export const MAX_FILE = 6 * 1024 * 1024
 export const MAX_FILES = 5
@@ -58,7 +58,7 @@ export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; set
   }
   return (
     <div className="field">
-      <label>Documents (optional) · invoice, challan, PO, service report or photo</label>
+      <label>Documents (optional) · invoice, challan, PO, maintenance report or photo</label>
       <div className={`dropzone ${over ? 'over' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}>
@@ -98,7 +98,7 @@ export function ProofChips({ proofs }: { proofs: Any[] }) {
   )
 }
 
-// ------------------------------------------------------------------ complete a planned / unplanned service
+// ------------------------------------------------------------------ complete planned / unplanned maintenance
 export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   asset: { id: string; name: string }; plan?: Any | null; plans?: Any[]; onClose: () => void; onDone: (r: Any) => void
 }) {
@@ -136,25 +136,25 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
 
   if (result) {
     return (
-      <Modal title="Service recorded" sub={asset.name} onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
+      <Modal title="Maintenance recorded" sub={asset.name} onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
         <div style={{ textAlign: 'center', padding: '10px 0' }}>
           <div className="tone-good"><ICheckCircle size={44} /></div>
           <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>Dashboard updated</div>
           {result.plan && <div className="card-sub" style={{ marginTop: 6, fontSize: 12.5 }}>Next “{result.plan.task}” is due <b>{dateYIST(result.plan.due)}</b> ({result.plan.every_label.toLowerCase()}).</div>}
           {result.record?.proofs?.length > 0 && <div style={{ marginTop: 10 }}><ProofChips proofs={result.record.proofs} /></div>}
-          <a href="#/service" className="btn btn-sm" style={{ display: 'inline-block', marginTop: 12 }} onClick={onClose}>View in service records</a>
+          <a href="#/service" className="btn btn-sm" style={{ display: 'inline-block', marginTop: 12 }} onClick={onClose}>View in maintenance records</a>
         </div>
       </Modal>
     )
   }
   return (
-    <Modal title="Mark service done" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
+    <Modal title="Mark maintenance done" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || missing} onClick={submit}>{busy ? 'Saving…' : 'Save'}</button></>}>
       {plans && (
         <div className="field"><label>Which planned task?</label>
           <select value={planId} onChange={(e) => { setPlanId(e.target.value); const p = options.find((x) => x.id === e.target.value); setSummary(p?.task ?? ''); if (p?.vendor_id) setBy(p.vendor_id) }}>
-            <option value="">Unplanned service / other work</option>
+            <option value="">Unplanned maintenance / other work</option>
             {options.map((p) => <option key={p.id} value={p.id}>{p.task} · {p.state === 'overdue' ? `${-p.days_left} d overdue` : `due ${dateYIST(p.due)}`}</option>)}
           </select></div>
       )}
@@ -212,7 +212,7 @@ export function ResolveTicketModal({ ticket, onClose, onDone }: { ticket: Any; o
   )
 }
 
-// ------------------------------------------------------------------ service plan + history for one equipment (used in the lift drill-down)
+// ------------------------------------------------------------------ maintenance plan + history for one equipment (used in the lift drill-down)
 export function ServicePanel({ assetId, assetName }: { assetId: string; assetName: string }) {
   const plans = usePoll<Any[]>(`/api/v1/equipment/${assetId}/plans`, 15000)
   const recs = usePoll<Any[]>(`/api/v1/service/records?asset_id=${assetId}&limit=6`, 15000)
@@ -223,7 +223,7 @@ export function ServicePanel({ assetId, assetName }: { assetId: string; assetNam
     <div className="grid row-charts" style={{ marginTop: 0, marginBottom: 14 }}>
       <div className="card">
         <div className="card-head">
-          <div><div className="card-title">Service dues</div><div className="card-sub">Planned maintenance for this lift · reminders go out before each due date</div></div>
+          <div><div className="card-title">Maintenance due</div><div className="card-sub">Planned maintenance for this lift · reminders go out before each due date</div></div>
           <a className="btn btn-sm" href="#/planning">All dues</a>
         </div>
         <div className="table-wrap" style={{ marginTop: 8 }}>
@@ -243,7 +243,7 @@ export function ServicePanel({ assetId, assetName }: { assetId: string; assetNam
         </div>
       </div>
       <div className="card">
-        <div className="card-head"><div><div className="card-title">Service history</div><div className="card-sub">Latest completed services, with any invoices and reports attached</div></div></div>
+        <div className="card-head"><div><div className="card-title">Maintenance history</div><div className="card-sub">Latest completed maintenance, with any invoices and reports attached</div></div></div>
         <div className="list" style={{ marginTop: 6 }}>
           {(recs.data || []).map((r) => (
             <div className="list-item" key={r.id}>
@@ -254,7 +254,7 @@ export function ServicePanel({ assetId, assetName }: { assetId: string; assetNam
               </div>
             </div>
           ))}
-          {recs.data && !recs.data.length && <div className="empty">No service recorded yet</div>}
+          {recs.data && !recs.data.length && <div className="empty">No maintenance recorded yet</div>}
         </div>
       </div>
       {done && <CompleteServiceModal asset={{ id: assetId, name: assetName }} plan={done} onClose={() => setDone(null)} onDone={refresh} />}

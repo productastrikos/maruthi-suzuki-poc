@@ -39,6 +39,8 @@ with TestClient(appmod.app) as c:
     lift_text = " ".join(f"{i['model']} {i['plan']['next']['task']}" for i in r["items"] if i["kind"] == "lift").lower()
     check("oil" not in lift_text and "hydraulic" not in lift_text, "nothing about oil on the lifts")
     check(k["overdue"] == 0 and k["down"] == 1, "calm demo data: nothing overdue, only the one lift down")
+    check(k["units_running"] + k["units_limited"] + k["units_down"] == k["units"] and k["units_down"] == 1,
+          f"running counts units ({k['units_running']} / {k['units']} units)")
     mon = c.get("/api/v1/monitoring/lifts").json()
     down = [x for x in mon["lifts"] if x["status"] == "down"]
     check(len(mon["lifts"]) == 2 and len(down) == 1 and down[0]["id"] == "GF-L02", "monitoring: 2 lifts, GF-L02 down")
@@ -143,7 +145,7 @@ with TestClient(appmod.app) as c:
     n_rows = [r for r in c.get(f"/api/v1/service/records?asset_id={tk['asset_id']}").json() if r["ticket_id"] == tk["id"]]
     check(len(n_rows) == 1 and n_rows[0]["proofs"], "single repair record with the ticket's document")
 
-    # documents uploaded against equipment (tablet): challans, purchase orders
+    # documents uploaded against equipment (shop floor): challans, purchase orders
     up = c.post("/api/v1/equipment/EQ-06/documents", json={"kind": "challan", "ref_no": "DC-1042", "note": "Seal kit delivered",
                                                           "files": [{"filename": "challan.png", "mime": "image/png", "data": PNG}]})
     check(up.status_code == 201 and up.json()[0]["label"] == "Delivery challan" and up.json()[0]["ref_no"] == "DC-1042", f"challan uploaded {up.status_code}")

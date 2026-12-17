@@ -22,13 +22,13 @@ export const CATEGORIES: Category[] = [
   { id: 'lift-sc', name: 'Scissor lift', group: 'Vehicle lifts', plan: LIFT_PLAN },
   { id: 'comp', name: 'Air compressor', group: 'Workshop machinery', plan: [
     { task: 'Drain receiver, check oil level', every: 'Daily' }, { task: 'Clean air filter', every: 'Weekly' },
-    { task: 'Oil, oil filter and separator service', every: 'Quarterly' }, { task: 'Safety valve test', every: 'Yearly' }] },
+    { task: 'Oil, oil filter and separator change', every: 'Quarterly' }, { task: 'Safety valve test', every: 'Yearly' }] },
   { id: 'gas', name: 'Exhaust gas analyser (PUC)', group: 'Workshop machinery', plan: [
     { task: 'Annual NABL calibration certificate', every: 'Yearly' }, { task: 'Check visit: leak test, HC residue and zero check', every: 'Half-yearly' }] },
   { id: 'align', name: 'Wheel aligner', group: 'Workshop machinery', plan: [
     { task: 'Clean cameras and targets', every: 'Weekly' }, { task: 'Field calibration check', every: 'Quarterly' }] },
   { id: 'balance', name: 'Wheel balancer', group: 'Workshop machinery', plan: [
-    { task: 'Self-calibration with test weight', every: 'Monthly' }, { task: 'Shaft and flange service', every: 'Half-yearly' }] },
+    { task: 'Self-calibration with test weight', every: 'Monthly' }, { task: 'Shaft and flange cleaning and lubrication', every: 'Half-yearly' }] },
   { id: 'tyre', name: 'Tyre changer', group: 'Workshop machinery', plan: [
     { task: 'Lubricate mount head and clamps', every: 'Weekly' }, { task: 'Pneumatic check', every: 'Quarterly' }] },
   { id: 'n2', name: 'Nitrogen tyre inflator', group: 'Workshop machinery', plan: [
@@ -49,7 +49,7 @@ export const EVERY_DAYS: Record<string, number> = { Daily: 1, Weekly: 7, Monthly
 export const remindFor = (days: number) => (days <= 7 ? 1 : days <= 30 ? 3 : days <= 91 ? 7 : days <= 182 ? 14 : 30)
 export const everyLabel = (days: number) => FREQUENCIES.find(([, d]) => d === days)?.[0] ?? `Every ${days} days`
 
-// Two-post lift configuration options shown in the tablet app
+// Two-post lift configuration options shown on the shop-floor screens
 export const LIFT_OPTIONS = {
   drive: [
     { id: 'em2', label: 'Electro-mechanical · twin motor', note: 'Motor-driven screw in each column' },

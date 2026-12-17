@@ -337,7 +337,7 @@ def _422(fn, *a, **kw):
 
 
 # ---- workshop maintenance: register -> service dues & planning -> alerts & reminders -> service completion (+ documents)
-@app.get("/api/v1/equipment", tags=["Maintenance"], summary="Equipment register with status and next service")
+@app.get("/api/v1/equipment", tags=["Maintenance"], summary="Equipment register with status and next maintenance")
 def list_equipment(include_retired: bool = False):
     return planner.equipment(include_retired=include_retired)
 
@@ -387,13 +387,13 @@ def delete_plan(plan_id: str):
     return _422(planner.delete_plan, plan_id)
 
 
-@app.get("/api/v1/reminders", tags=["Maintenance"], summary="Service-due, contract and breakdown reminders")
+@app.get("/api/v1/reminders", tags=["Maintenance"], summary="Maintenance-due, contract and breakdown reminders")
 def reminders():
     return planner.reminders()
 
 
 @app.post("/api/v1/service/complete", tags=["Maintenance"], status_code=201,
-          summary="Record a completed service; invoices, challans or reports can be attached (optional)")
+          summary="Record completed maintenance; invoices, challans or reports can be attached (optional)")
 def complete_service(body: dict = Body(...)):
     return _422(planner.complete, body)
 
@@ -414,7 +414,7 @@ def upload_documents(equipment_id: str, body: dict = Body(...)):
     return _422(planner.add_documents, equipment_id, body)
 
 
-@app.get("/api/v1/documents", tags=["Maintenance"], summary="All documents on file (uploaded, or attached to services and repairs)")
+@app.get("/api/v1/documents", tags=["Maintenance"], summary="All documents on file (uploaded, or attached to maintenance records and repairs)")
 def list_documents(asset_id: Optional[str] = None, kind: Optional[str] = None, limit: int = Query(300, ge=1, le=1000)):
     return planner.documents(asset_id=asset_id, kind=kind, limit=limit)
 

@@ -7,9 +7,9 @@ import { IFile, IRupee, ITicket, IWrench } from '../icons'
 import { Impact, Priority, TicketStatus } from '../maint'
 import { CompleteServiceModal, DocIcon, DueBadge, KIND_LABEL, PROOF_KINDS, ProofChips, ResolveTicketModal } from '../serviceUi'
 
-const KIND_TONE: Record<string, string> = { 'Breakdown repair': 'b-red', 'Planned service': 'b-blue', 'PM visit': 'b-blue', Calibration: 'b-purple' }
+const KIND_TONE: Record<string, string> = { 'Breakdown repair': 'b-red', 'Planned maintenance': 'b-blue', 'PM visit': 'b-blue', Calibration: 'b-purple' }
 const DOC_TONE: Record<string, string> = { challan: 'b-purple', po: 'b-blue', invoice: 'b-green' }
-const ATTACHED: Record<string, string> = { asset: 'Uploaded', service: 'Service record', ticket: 'Repair ticket' }
+const ATTACHED: Record<string, string> = { asset: 'Uploaded', service: 'Maintenance record', ticket: 'Repair ticket' }
 
 type Tab = 'awaiting' | 'done' | 'docs'
 
@@ -43,7 +43,7 @@ export default function ServiceRecords() {
     <>
       <div className="page-head">
         <div>
-          <h2>Service Completion</h2>
+          <h2>Maintenance Completion</h2>
           <div className="sub">Record repairs and planned maintenance as done · invoices, delivery challans, POs and reports can be attached where available</div>
         </div>
       </div>
@@ -55,10 +55,10 @@ export default function ServiceRecords() {
             status={s.breakdowns + s.planned ? { text: 'OPEN WORK', tone: 'warn' } : { text: 'ALL CLOSED', tone: 'good' }} />
           <KpiCard icon={<IWrench />} title="Completed · 30 days" value={s.completed_30d} subs={[{ lbl: 'Records', val: recs.length }, { lbl: 'Next due', val: 'auto-updated' }]}
             status={{ text: 'UPDATED ON SAVE', tone: 'muted' }} />
-          <KpiCard icon={<IRupee />} title="Service Spend · 30 days" value={inrShort(s.spend_30d)} subs={[{ lbl: 'Repairs + services', val: 'all equipment' }]} status={{ text: 'AS RECORDED', tone: 'muted' }} />
+          <KpiCard icon={<IRupee />} title="Maintenance Spend · 30 days" value={inrShort(s.spend_30d)} subs={[{ lbl: 'Repairs + maintenance', val: 'all equipment' }]} status={{ text: 'AS RECORDED', tone: 'muted' }} />
           <KpiCard icon={<IFile />} title="Documents on File" value={allDocs.length}
             subs={[{ lbl: 'Challans / POs', val: nDocs(['challan', 'po']) }, { lbl: 'Invoices', val: nDocs(['invoice']) }]}
-            status={{ text: 'DASHBOARD + TABLET', tone: 'muted' }} />
+            status={{ text: 'DASHBOARD + SHOP FLOOR', tone: 'muted' }} />
         </div>
       )}
 
@@ -71,8 +71,8 @@ export default function ServiceRecords() {
           </div>
           {tab === 'done' && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input className="search" placeholder="Search equipment, work, vendor…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search service records" />
-              <select className="role-select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Service type"><option value="">All types</option>{kinds.map((x) => <option key={x}>{x}</option>)}</select>
+              <input className="search" placeholder="Search equipment, work, vendor…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search maintenance records" />
+              <select className="role-select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Work type"><option value="">All types</option>{kinds.map((x) => <option key={x}>{x}</option>)}</select>
               <select className="role-select" value={withDocs} onChange={(e) => setWithDocs(e.target.value)} aria-label="Documents filter">
                 <option value="">All records</option><option value="with">With documents</option><option value="without">Without documents</option></select>
             </div>
@@ -131,7 +131,7 @@ export default function ServiceRecords() {
         {tab === 'done' && (
           <div className="table-wrap" style={{ marginTop: 10 }}>
             <table className="t">
-              <thead><tr><th>Date</th><th>Equipment</th><th>Service</th><th>Type</th><th>Done by</th><th className="num">Cost</th><th>Documents</th></tr></thead>
+              <thead><tr><th>Date</th><th>Equipment</th><th>Work</th><th>Type</th><th>Done by</th><th className="num">Cost</th><th>Documents</th></tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id}>
@@ -145,7 +145,7 @@ export default function ServiceRecords() {
                   </tr>))}
               </tbody>
             </table>
-            {records.data && !shown.length && <div className="empty">No service records match.</div>}
+            {records.data && !shown.length && <div className="empty">No maintenance records match.</div>}
           </div>
         )}
 
@@ -168,7 +168,7 @@ export default function ServiceRecords() {
               </tbody>
             </table>
             {docs.data && !shownDocs.length && <div className="empty">No documents match.</div>}
-            <div className="foot-note"><span>Delivery challans and purchase orders are uploaded from the technician tablet app (Documents) or attached when a service is marked done.</span></div>
+            <div className="foot-note"><span>Delivery challans and purchase orders are uploaded from the shop-floor screens (Documents) or attached when maintenance is marked done.</span></div>
           </div>
         )}
       </div>

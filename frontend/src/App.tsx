@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { usePoll, type Any } from './api'
+import { DataBadge } from './components'
 import { FlowCtx } from './flow'
 import { SHOW_IOT } from './config'
-import { IBell, ICalendar, ICpu, IGrid, ILift, ITablet, ITicket, IUsers, IPlus, IWrench } from './icons'
+import { IBell, ICalendar, ICpu, IGrid, ILift, ITicket, IUsers, IPlus, IWrench } from './icons'
 import { can, loadRole, ROLE_BY_ID, ROLES, saveRole, type RoleId } from './roles'
 import CommandCenter from './pages/CommandCenter'
 import LiftDetail from './pages/LiftDetail'
@@ -61,10 +62,18 @@ export default function App() {
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/')
   const route = parts[0] || ''
   const k = overview.data?.kpis
+  // technicians only get the shop-floor screens: no vendor contracts, SLA scorecards or contract renewals
+  // (screen-level hide for now; the server-side scope check comes with personal logins)
+  const floorOnly = role === 'tech' && !['floor', 'tablet', 'report', 'login'].includes(route)
+  useEffect(() => {
+    if (floorOnly) window.location.replace(ROLE_BY_ID.tech.home)
+    else if (route === 'tablet') window.location.replace(window.location.hash.replace('#/tablet', '#/floor'))   // old links
+  }, [floorOnly, route])
 
   // standalone screens
+  if (floorOnly) return null
   if (route === 'report' && parts[1]) return <QrReport assetId={parts[1]} />
-  if (route === 'tablet') return <Tablet screen={parts[1] || 'home'} step={Number(parts[2] || 1)} />
+  if (route === 'floor' || route === 'tablet') return <Tablet screen={parts[1] || 'home'} step={Number(parts[2] || 1)} />
   if (route === 'login') return <Login onPick={setRole} />
 
   // default page: the lift drill-down when IoT screens are on, otherwise the equipment register
@@ -90,13 +99,13 @@ export default function App() {
     title = 'Workshop · Equipment Register'
     page = <Equipment overview={SHOW_IOT ? overview.data : null} />
   } else if (route === 'planning') {
-    title = 'Workshop · Service Dues & Planning'
+    title = 'Workshop · Maintenance Due & Planning'
     page = <Planning />
   } else if (route === 'alerts') {
     title = 'Workshop · Alerts & Reminders'
     page = <Alerts />
   } else if (route === 'service') {
-    title = 'Workshop · Service Completion'
+    title = 'Workshop · Maintenance Completion'
     page = <ServiceRecords />
   } else if (route === 'monitoring') {
     title = 'Workshop · Lift Monitoring'
@@ -135,10 +144,10 @@ export default function App() {
           {can(role, 'dealer') && item(`#/dealer/${PILOT_DEALER_ID}`, route === 'dealer', <IUsers />, role === 'dealer' ? 'My Workshops' : 'Dealer View')}
           <div className="nav-section">EQUIPMENT &amp; MAINTENANCE</div>
           {item('#/equipment', ['equipment', 'assets', 'asset'].includes(route) || (!SHOW_IOT && (route === '' || route === 'lift')), <IGrid />, 'Equipment register')}
-          {item('#/planning', route === 'planning', <ICalendar />, 'Service dues & planning',
+          {item('#/planning', route === 'planning', <ICalendar />, 'Maintenance due & planning',
             F?.planning.overdue > 0 ? <span className="badge b-red">{F.planning.overdue}</span> : F?.planning.due_soon > 0 ? <span className="badge b-amber">{F.planning.due_soon}</span> : null)}
           {item('#/alerts', route === 'alerts', <IBell />, 'Alerts & reminders', alertBadge > 0 ? <span className="badge b-red">{alertBadge}</span> : null)}
-          {item('#/service', route === 'service', <IWrench />, 'Service completion',
+          {item('#/service', route === 'service', <IWrench />, 'Maintenance completion',
             F && F.completion.breakdowns + F.completion.planned > 0 ? <span className="badge b-amber">{F.completion.breakdowns + F.completion.planned}</span> : null)}
           {item('#/monitoring', route === 'monitoring', <ILift />, 'Lift monitoring', F?.register.lifts_down > 0 ? <span className="badge b-red">{F.register.lifts_down} down</span> : null)}
           {SHOW_IOT && item('#/', route === '' || route === 'lift', <ILift />, 'Two-post lifts · drill-down')}
@@ -151,19 +160,19 @@ export default function App() {
           <div className="nav-section">TICKETS &amp; VENDORS</div>
           {item('#/tickets', route === 'tickets' || route === 'ticket', <ITicket />, 'Breakdown Tickets', tsum.data?.open > 0 ? <span className="badge b-red">{tsum.data.open}</span> : null)}
           {item('#/vendors', route === 'vendors', <IUsers />, 'Vendors & SLA')}
-          {(can(role, 'onboarding') || can(role, 'devices') || can(role, 'tablet')) && <div className="nav-section">ADMIN &amp; APPS</div>}
+          {(can(role, 'onboarding') || (SHOW_IOT && can(role, 'devices'))) && <div className="nav-section">ADMIN</div>}
           {can(role, 'onboarding') && item('#/onboarding/1', route === 'onboarding', <IPlus />, role === 'dealer' ? 'Add Workshops & Users' : 'Dealer Onboarding', <span className="badge b-slate" title="Proposed workflow">PROPOSED</span>)}
-          {can(role, 'tablet') && item('#/tablet', false, <ITablet />, 'Technician Tablet App')}
           {SHOW_IOT && can(role, 'devices') && item('#/devices', route === 'devices', <ICpu />, 'Sensors & APIs')}
         </nav>
       </aside>
       <div className="main">
         <header className="topbar">
           <h1>{title}</h1>
+          <DataBadge />
           <div className="spacer" />
           <div className="role-chip">
-            <span>Signed in as</span>
-            <select className="role-select" value={role} onChange={(e) => setRole(e.target.value as RoleId)} aria-label="Signed in as">
+            <span>Demo role switcher</span>
+            <select className="role-select" value={role} onChange={(e) => setRole(e.target.value as RoleId)} aria-label="Demo role switcher">
               {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label} · {r.who}</option>)}
             </select>
           </div>

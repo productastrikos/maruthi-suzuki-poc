@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS service_plans (
 CREATE INDEX IF NOT EXISTS ix_plans_asset ON service_plans(asset_id);
 
 -- Documents (invoices, delivery challans, purchase orders, service reports, photos, certificates).
--- ref_kind: 'service' (a completed service), 'ticket' (a repair) or 'asset' (filed against an equipment, e.g. from the tablet)
+-- ref_kind: 'service' (a completed service), 'ticket' (a repair) or 'asset' (filed against an equipment, e.g. from the shop-floor screens)
 CREATE TABLE IF NOT EXISTS proofs (
     id TEXT PRIMARY KEY,
     ref_kind TEXT NOT NULL,
@@ -197,6 +197,9 @@ class Database:
             for col, ddl in cols:
                 if col not in have:
                     self.x(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        # equipment work is "maintenance" (in a dealer workshop "service" means servicing customers' cars)
+        for old, new in (("Planned service", "Planned maintenance"), ("Other service", "Other maintenance")):
+            self.x("UPDATE service_log SET kind=? WHERE kind=?", (new, old))
 
     def q(self, sql, params=()):
         with self.lock:

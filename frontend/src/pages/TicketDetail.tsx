@@ -113,7 +113,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             )}
           </div>
           <div className="card">
-            <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, service report or photos of this repair (optional)</div></div></div>
+            <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, maintenance report or photos of this repair (optional)</div></div></div>
             <div style={{ padding: '10px 16px 14px' }}>
               {t.proofs?.length ? <ProofChips proofs={t.proofs} />
                 : <span className="tone-muted">{open ? 'Invoices or reports can be attached when the repair is resolved.' : 'No documents attached.'}</span>}

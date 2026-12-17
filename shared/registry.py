@@ -155,7 +155,7 @@ VENDORS = [
     {"id": "V-04", "name": "EmiCal Instruments & Calibration", "category": "Emission analyser calibration (NABL)",
      "contact": "Deepa Rao", "role": "Calibration coordinator", "phone": "+91 80••• ••912", "escalation": "S. Raghavan (Lab Manager)",
      "city": "Bengaluru", "response_sla_h": 24, "resolution_sla_h": 72, "engagement": "Calibration contract"},
-    {"id": "V-05", "name": "LiftPro Lift Services", "category": "Vehicle lifts – service & spares",
+    {"id": "V-05", "name": "LiftPro Lift Services", "category": "Vehicle lifts – repairs & spares",
      "contact": "Prakash Gowda", "role": "Lift service engineer", "phone": "+91 96••• ••448", "escalation": "Naveen Kumar (Ops Head)",
      "city": "Bengaluru", "response_sla_h": 6, "resolution_sla_h": 24, "engagement": "On-call (no AMC)"},
 ]

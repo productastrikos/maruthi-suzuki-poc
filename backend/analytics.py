@@ -67,7 +67,7 @@ class Analytics:
 
     # ------------------------------------------------------------------ helpers
     def open_tickets(self):
-        """Lift breakdowns that take the bay out of service, keyed by lift."""
+        """Lift breakdowns that take the bay out of use, keyed by lift."""
         return {t["asset_id"]: t for t in self.db.q(
             "SELECT * FROM tickets WHERE asset_kind='lift' AND impact='down' AND status NOT IN ('resolved','closed') "
             "ORDER BY opened_at")}
@@ -569,7 +569,7 @@ class Analytics:
         v = L.v or {}
         ev = [{"label": "Breakdown ticket open", "value": f"{t['id']} · {t['title']}", "source": "Breakdown ticket",
                "detail": f"Reported by {(t.get('reported_by') or 'workshop').lower()} via {'QR tag scan' if t['source'] == 'QR scan' else t['source']}"
-                         f" · impact: out of service", "ts": t["opened_at"], "tone": "bad"}]
+                         f" · impact: out of use", "ts": t["opened_at"], "tone": "bad"}]
         if trip:
             vr, vy, vb = trip["v"]
             ev += [
@@ -604,7 +604,7 @@ class Analytics:
         return {"since": since, "ticket": {"id": t["id"], "title": t["title"], "status": t["status"],
                                            "assignee": a["name"] if a else None, "category": t["category"]},
                 "cause": t.get("root_cause"), "downtime_h": dh, "downtime_cost": round(dh * REVENUE_PER_BAY_HOUR),
-                "rule": "A lift shows as down while it has an open breakdown ticket that takes it out of service. "
+                "rule": "A lift shows as down while it has an open breakdown ticket that takes it out of use. "
                         "The monitoring data below confirms it: no lift cycles and no motor current since the trip.",
                 "evidence": ev}
 

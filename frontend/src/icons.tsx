@@ -81,7 +81,7 @@ export const IPaperclip = ({ size = 16, color = 'currentColor' }: P) =>
 export const IX = ({ size = 16, color = 'currentColor' }: P) =>
   base(size, color, <path d="M18 6 6 18M6 6l12 12" />)
 
-/** Line icon per equipment category (replaces emoji in the register and the tablet app). */
+/** Line icon per equipment category (replaces emoji in the register and the shop-floor screens). */
 export function CatIcon({ id, size = 18, color = 'currentColor' }: { id?: string | null; size?: number; color?: string }) {
   switch (id) {
     case 'lift-2p': return <ILift size={size} color={color} />
