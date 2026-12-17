@@ -17,3 +17,6 @@ export function homeFor(u: Me, phone = false): string {
 }
 
 export const isViewer = (u: Me | null) => !!u && VIEWER_ROLES.includes(u.role)
+
+/** A real phone: a touch screen and a narrow window (a narrow desktop window still gets the dashboard). */
+export const isPhone = () => window.innerWidth < 480 && window.matchMedia('(pointer: coarse)').matches

@@ -6,7 +6,7 @@ import { FlowCtx } from './flow'
 import { SHOW_IOT } from './config'
 import { initLang } from './i18n'
 import { IBell, ICalendar, ICheckCircle, IDatabase, IFile, IGrid, ILift, ILogout, IReport, ISettings, ITicket, IUsers, IPlus, IWrench } from './icons'
-import { FLOOR_ROLES, homeFor, isViewer, ROLE_LABEL } from './roles'
+import { FLOOR_ROLES, homeFor, isPhone, isViewer, ROLE_LABEL } from './roles'
 import CommandCenter from './pages/CommandCenter'
 import LiftDetail from './pages/LiftDetail'
 import Alerts from './pages/Alerts'
@@ -45,9 +45,9 @@ function useHash() {
 }
 
 function usePhone() {
-  const [phone, setPhone] = useState(window.innerWidth < 480)
+  const [phone, setPhone] = useState(isPhone())
   useEffect(() => {
-    const on = () => setPhone(window.innerWidth < 480)
+    const on = () => setPhone(isPhone())
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
@@ -83,7 +83,8 @@ export default function App() {
   // where this user may be: technicians only get the shop floor; everyone else lands on their home
   const target = (() => {
     if (!me) return route === 'login' ? null : '#/login'
-    if (route === 'login' || route === '' || route === 'tablet') return homeFor(me, phone)
+    if (route === 'login') return null            // the sign-in page is always reachable, also to switch accounts
+    if (route === '' || route === 'tablet') return homeFor(me, phone)
     if (route === 'report' && parts[1]) return FLOOR_ROLES.includes(me.role) || me.role === 'workshop_manager' ? `#/floor/broken?machine=${parts[1]}` : `#/machine/${parts[1]}`
     if (me.role === 'technician' && route !== 'floor') return '#/floor/home'
     if (route === 'floor' && !can(me, 'floor')) return homeFor(me, phone)
@@ -101,7 +102,8 @@ export default function App() {
   })()
   useEffect(() => { if (target) window.location.replace(target) }, [target])
 
-  if (!me) return route === 'login' ? <Login /> : null
+  if (route === 'login') return <Login />
+  if (!me) return null
   if (target) return null
   if (route === 'floor') return <FloorApp parts={parts} />
 

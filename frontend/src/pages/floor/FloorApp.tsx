@@ -68,6 +68,11 @@ function Home({ me }: { me: Me }) {
   const today = (d?.jobs ?? []).filter((j: Any) => j.state !== 'waiting_approval' && (j.kind === 'breakdown' || j.days_left <= 7 || j.state === 'sent_back'))
   return (
     <Shell title={t('home.title')} help="home" active="home">
+      <div className="fl-who fl-who-top">
+        <span>{t('signedInAs', { name: me.person || me.name })}</span>
+        <a className="fl-link" href="#/login"><ILogout size={15} /> Switch account</a>
+      </div>
+      {manager && <a className="fl-btn full primary-outline" href="#/equipment" style={{ marginBottom: 14 }}><IGrid size={20} /> Open the workshop dashboard</a>}
       {manager && d && (
         <section style={{ marginBottom: 16 }}>
           <div className="fl-label">{t('home.approvalsFirst')} ({d.counts.approvals})</div>
@@ -100,7 +105,6 @@ function Home({ me }: { me: Me }) {
           : <div className="fl-note">{t('home.none')}</div>}
         {d && d.jobs.length > 5 && <a className="fl-btn full" href={`${F}/jobs`}>{t('home.more', { n: d.jobs.length })}</a>}
       </section>
-      {manager && <a className="fl-btn full" href="#/equipment" style={{ marginTop: 18 }}><IGrid size={20} /> Open the workshop dashboard</a>}
       <div className="fl-who">{t('signedInAs', { name: me.person || me.name })} · <button className="fl-link" onClick={() => { clearSession(); go('#/login') }}><ILogout size={15} /> {t('signOut')}</button>
         <span className="src-badge src-demo" style={{ marginLeft: 8 }}>{t('demoData')}</span></div>
     </Shell>

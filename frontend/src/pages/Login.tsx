@@ -2,9 +2,10 @@
 // A "Demo accounts" panel signs in with one tap; it is labelled Demo only.
 import { useEffect, useState } from 'react'
 import { getJSON, postJSON, type Any } from '../api'
-import { setSession, type Me } from '../auth'
+import { getToken, setSession, useSession, type Me } from '../auth'
+import { apiUrl } from '../config'
 import { LANGS, initLang, setLang, t, useLang } from '../i18n'
-import { homeFor, ROLE_LABEL } from '../roles'
+import { homeFor, isPhone, ROLE_LABEL } from '../roles'
 
 // what each demo account opens first
 const OPENS: Record<string, [string, string]> = {
@@ -16,6 +17,7 @@ const OPENS: Record<string, [string, string]> = {
 
 export default function Login() {
   const lang = useLang()
+  const current = useSession()
   const [tab, setTab] = useState<'outlet' | 'msil'>('outlet')
   const [phone, setPhone] = useState('')
   const [sent, setSent] = useState(false)
@@ -27,9 +29,11 @@ export default function Login() {
   const [demo, setDemo] = useState<Any>(null)
   useEffect(() => { initLang(); getJSON('/api/v1/auth/demo-accounts').then(setDemo).catch(() => setDemo(null)) }, [])
   const done = (r: { token: string; user: Me }) => {
+    const old = getToken()
+    if (old && old !== r.token) fetch(apiUrl('/api/v1/auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${old}` } }).catch(() => undefined)
     setSession(r.token, r.user)
     initLang(r.user.id, r.user.lang)
-    window.location.hash = homeFor(r.user, window.innerWidth < 480)
+    window.location.hash = homeFor(r.user, isPhone())
   }
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr('')
@@ -42,6 +46,11 @@ export default function Login() {
           <img src="./astrikos-logo.png" alt="Astrikos" />
           <div className="login-lang">{LANGS.map(([l, label]) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => setLang(l)}>{label}</button>)}</div>
         </div>
+        {current && (
+          <div className="login-current">
+            Signed in as <b>{current.person || current.name}</b> ({ROLE_LABEL[current.role]}).
+            <a href={homeFor(current, isPhone())}>Continue</a> or pick another account below.
+          </div>)}
         <h1>{t('login.title')}</h1>
         <div className="login-sub">{t('login.sub')}</div>
         <div className="login-tabs" role="tablist">

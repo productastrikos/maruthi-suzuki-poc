@@ -602,3 +602,7 @@ table.plan-edit td { vertical-align: middle; padding: 6px 8px; }
 .login-opens { font-size: 12px; font-weight: 700; margin-top: 2px; }
 .login-opens.desk { color: #2a56c6; }
 .login-opens.phone { color: #0f7a45; }
+.fl-who-top { margin: 0 0 12px; justify-content: space-between; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 4px 12px; }
+.fl-btn.primary-outline { border-color: #3b6fe0; color: #2a56c6; }
+.login-current { background: #eaf0fd; border: 1px solid #c9d7f7; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: #1b1e24; }
+.login-current a { margin: 0 4px; font-weight: 700; color: #2a56c6; }
