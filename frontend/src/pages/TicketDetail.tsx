@@ -4,7 +4,7 @@ import { SHOW_IOT } from '../config'
 import { clock, dateIST, dateTimeIST, inr, num } from '../format'
 import { IBack, IMsg, ISpark } from '../icons'
 import { ContactVendor, Impact, Priority, SlaText, TicketStatus } from '../maint'
-import { ProofChips, ResolveTicketModal } from '../serviceUi'
+import { ProofChips, RepairDoneModal } from '../serviceUi'
 
 function SlaRow({ label, c, hours }: { label: string; c: Any; hours?: number }) {
   if (!c || c.state === 'unassigned') return null
@@ -40,7 +40,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
     try { await postJSON(url, body); await d.reload() } finally { setBusy(false) }
   }
   const setStatus = (status: string, extra: Any = {}) => act(`/api/v1/tickets/${t.id}/status`, { status, ...extra })
-  const open = !['resolved', 'closed'].includes(t.status)
+  const open = !['resolved', 'closed'].includes(t.status)      // waiting_approval is still open work until approved
   const since = (t.resolved_at || t.closed_at || Date.now() / 1000) - t.opened_at
   const c = t.contract
 
@@ -83,9 +83,8 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             {['open', 'assigned'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress')}>Mark on site</button>}
             {['assigned', 'in_progress'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('waiting_parts', { note: 'spares ordered' })}>Waiting for parts</button>}
             {t.status === 'waiting_parts' && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress', { note: 'parts received' })}>Parts received</button>}
-            {open && <button className="btn btn-primary" disabled={busy} onClick={() => setResolve('resolved')}>Mark resolved</button>}
-            {t.status === 'resolved' && <button className="btn" disabled={busy} onClick={() => setStatus('assigned')}>Re-open</button>}
-            {t.status === 'resolved' && <button className="btn btn-primary" disabled={busy} onClick={() => setStatus('closed')}>Verify &amp; close</button>}
+            {open && t.status !== 'waiting_approval' && <button className="btn btn-primary" disabled={busy} onClick={() => setResolve('resolved')}>Repair done: send for approval</button>}
+            {t.status === 'waiting_approval' && <a className="btn btn-primary" href="#/approvals">Waiting for approval: open Approvals</a>}
           </div>
         )}
       </div>
@@ -116,7 +115,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, maintenance report or photos of this repair (optional)</div></div></div>
             <div style={{ padding: '10px 16px 14px' }}>
               {t.proofs?.length ? <ProofChips proofs={t.proofs} />
-                : <span className="tone-muted">{open ? 'Invoices or reports can be attached when the repair is resolved.' : 'No documents attached.'}</span>}
+                : <span className="tone-muted">{open ? 'The bill or photos are added when the repair is sent for approval.' : 'No documents attached.'}</span>}
             </div>
           </div>
           <div className="card">
@@ -182,7 +181,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
       </div>
 
       {contact && <ContactVendor ticket={t} onClose={() => setContact(false)} onDone={() => { setContact(false); d.reload() }} />}
-      {resolve && <ResolveTicketModal ticket={t} onClose={() => setResolve(null)} onDone={() => { setResolve(null); d.reload() }} />}
+      {resolve && <RepairDoneModal ticket={t} onClose={() => setResolve(null)} onDone={() => { setResolve(null); d.reload() }} />}
     </>
   )
 }

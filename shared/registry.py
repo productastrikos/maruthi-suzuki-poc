@@ -95,10 +95,13 @@ def _build_lifts():
                 "cat_id": "lift-2p",
                 "make": LIFT_MAKES[n][0],
                 "model": LIFT_MAKES[n][1],
-                "criticality": "High",
+                "criticality": "Very important",
                 "warranty_end": f"{int(_INSTALL[n][:4]) + 2}{_INSTALL[n][4:]}",
                 "notes": "",
                 "qty": 1,
+                "bay_id": f"B-GF-{n + 1:02d}",
+                "purchase_date": _INSTALL[n],
+                "purchase_cost": 245000,
             })
             n += 1
     return lifts
@@ -115,37 +118,52 @@ NOT_COMMISSIONED = {}
 EQUIPMENT = [
     {"id": "EQ-01", "name": "3D Wheel Aligner", "category": "Wheel alignment", "cat_id": "align", "group": "Workshop machinery",
      "make": "Manatec", "model": "3D aligner, 4-camera", "serial": "MT3D-21-0847", "asset_tag": "PWA-EQ-001",
-     "location": "Alignment bay · Ground floor", "installed": "2021-08-24", "warranty_end": "2022-08-23", "criticality": "High"},
+     "location": "Alignment bay · Ground floor", "installed": "2021-08-24", "warranty_end": "2022-08-23", "criticality": "Very important"},
     {"id": "EQ-02", "name": "Wheel Balancer", "category": "Wheel balancing", "cat_id": "balance", "group": "Workshop machinery",
      "make": "Manatec", "model": "Digital wheel balancer", "serial": "MTWB-21-4411", "asset_tag": "PWA-EQ-002",
-     "location": "Tyre bay · Ground floor", "installed": "2021-08-24", "warranty_end": "2022-08-23", "criticality": "Medium"},
+     "location": "Tyre bay · Ground floor", "installed": "2021-08-24", "warranty_end": "2022-08-23", "criticality": "Normal"},
     {"id": "EQ-05", "name": "Exhaust Gas Analyser", "category": "Emission testing (PUC)", "cat_id": "gas", "group": "Workshop machinery",
      "make": "AVL", "model": "DiTEST Gas 1000", "serial": "DG1K-20-55102", "asset_tag": "PWA-EQ-005",
-     "location": "PUC bay · Ground floor", "installed": "2020-06-18", "warranty_end": "2021-06-17", "criticality": "High"},
+     "location": "PUC bay · Ground floor", "installed": "2020-06-18", "warranty_end": "2021-06-17", "criticality": "Very important"},
     # ---- rest of the workshop machinery (no AMC): planned maintenance is tracked in the platform
     {"id": "EQ-06", "name": "Tyre Changer", "category": "Tyre changer", "cat_id": "tyre", "group": "Workshop machinery",
      "make": "ATS ELGi", "model": "Tyre changer, swing-arm", "serial": "ATC-21-07718", "asset_tag": "PWA-EQ-006",
-     "location": "Tyre bay · Ground floor", "installed": "2021-08-24", "warranty_end": "2022-08-23", "criticality": "Medium"},
+     "location": "Tyre bay · Ground floor", "installed": "2021-08-24", "warranty_end": "2022-08-23", "criticality": "Normal"},
     {"id": "EQ-07", "name": "Power / Impact Wrench Set", "category": "Power / impact wrench", "cat_id": "wrench",
      "group": "Workshop machinery", "make": "Ingersoll Rand", "model": "1/2\" pneumatic impact wrench", "serial": "IR-20-3391",
      "asset_tag": "PWA-EQ-007", "location": "Tool crib · Ground floor", "installed": "2020-03-02", "warranty_end": "2021-03-01",
-     "criticality": "Medium", "qty": 6},
+     "criticality": "Normal", "qty": 6},
     {"id": "EQ-08", "name": "Nitrogen Tyre Inflator", "category": "Nitrogen tyre inflator", "cat_id": "n2", "group": "Workshop machinery",
      "make": "ATS ELGi", "model": "Nitrogen generator, 4-tyre", "serial": "ATN-22-0612", "asset_tag": "PWA-EQ-008",
-     "location": "Tyre bay · Ground floor", "installed": "2022-04-19", "warranty_end": "2023-04-18", "criticality": "Low"},
+     "location": "Tyre bay · Ground floor", "installed": "2025-02-14", "warranty_end": "2027-02-13", "criticality": "Normal"},
     {"id": "EQ-09", "name": "Battery Charger / Tester", "category": "Battery charger / tester", "cat_id": "batt",
      "group": "Workshop machinery", "make": "Exide", "model": "Battery charger 12/24 V", "serial": "EX1224-21-5530",
      "asset_tag": "PWA-EQ-009", "location": "Electrical bay · First floor", "installed": "2021-11-08", "warranty_end": "2022-11-07",
-     "criticality": "Low"},
+     "criticality": "Normal"},
     {"id": "EQ-12", "name": "Engine Oil Dispensers", "category": "Engine oil dispenser", "cat_id": "oil", "group": "Workshop machinery",
      "make": "Tushaco", "model": "Pneumatic oil pump with meter", "serial": "TU-OD-18-2207", "asset_tag": "PWA-EQ-012",
-     "location": "Lube bay · Ground floor", "installed": "2018-10-03", "warranty_end": "2019-10-02", "criticality": "Low", "qty": 4},
+     "location": "Lube bay · Ground floor", "installed": "2018-10-03", "warranty_end": "2019-10-02", "criticality": "Normal", "qty": 4},
 ]
 for _e in EQUIPMENT:
     _e.setdefault("qty", 1)
     _e.setdefault("notes", "")
     _e.setdefault("source", "seed")
 
+# bay, purchase and master type of each machine (illustrative); the location shown is the bay
+_SEED_BAYS = {"EQ-01": ("B-GF-05", "GF-05"), "EQ-02": ("B-GF-06", "GF-06"), "EQ-05": ("B-GF-04", "GF-04"), "EQ-06": ("B-GF-06", "GF-06"),
+              "EQ-07": ("B-GF-03", "GF-03"), "EQ-08": ("B-GF-06", "GF-06"), "EQ-09": ("B-FF-01", "FF-01"), "EQ-12": ("B-GF-01", "GF-01")}
+_SEED_COST = {"EQ-01": 520000, "EQ-02": 145000, "EQ-05": 310000, "EQ-06": 120000, "EQ-07": 54000, "EQ-08": 165000, "EQ-09": 38000,
+              "EQ-12": 96000}
+_TYPE_OF = {"lift-2p": "LIFT-2P", "lift-4p": "LIFT-4P", "lift-sc": "LIFT-SC", "comp": "COMP", "gas": "EGA-4G", "align": "ALIGN",
+            "balance": "BAL", "tyre": "TYRE", "n2": "N2", "batt": "BATT", "wrench": "WRENCH", "oil": "OIL"}
+for _e in EQUIPMENT:
+    _bay = _SEED_BAYS.get(_e["id"])
+    if _bay:
+        _floor = "First floor" if _bay[1].startswith("FF") else "Ground floor"
+        _e.update({"bay_id": _bay[0], "location": f"Bay {_bay[1]} · {_floor}"})
+    _e.setdefault("purchase_date", _e.get("installed", ""))
+    _e.setdefault("purchase_cost", _SEED_COST.get(_e["id"]))
+    _e.setdefault("type_code", _TYPE_OF.get(_e.get("cat_id", ""), ""))
 EQUIPMENT_BY_ID = {e["id"]: e for e in EQUIPMENT}
 
 VENDORS = [
@@ -164,10 +182,11 @@ VENDOR_BY_ID = {v["id"]: v for v in VENDORS}
 TECHNICIANS = [
     {"id": "T-01", "name": "Suresh M", "role": "Maintenance technician", "response_sla_h": 1, "resolution_sla_h": 8},
     {"id": "T-02", "name": "Ramesh K", "role": "Workshop electrician", "response_sla_h": 1, "resolution_sla_h": 8},
-    {"id": "T-03", "name": "Vinod R", "role": "Works manager", "response_sla_h": 2, "resolution_sla_h": 24},
+    {"id": "T-03", "name": "Vinod R", "role": "Supervisor", "response_sla_h": 2, "resolution_sla_h": 24},
+    {"id": "T-04", "name": "Anil K", "role": "Works manager", "response_sla_h": 4, "resolution_sla_h": 24},
 ]
 TECH_BY_ID = {t["id"]: t for t in TECHNICIANS}
-ESCALATION_TO = "T-03"
+ESCALATION_TO = "T-04"
 
 
 def asset_info(asset_id: str):
@@ -187,8 +206,9 @@ def asset_info(asset_id: str):
 # Equipment registered or edited in the dashboard is stored in the database and applied to the structures above
 # in place: other modules import EQUIPMENT / EQUIPMENT_BY_ID / LIFT_BY_ID by reference, so never rebind them.
 EDITABLE_FIELDS = ("name", "category", "cat_id", "group", "make", "model", "serial", "asset_tag", "location", "installed",
-                   "warranty_end", "criticality", "qty", "notes")
-LIFT_EDITABLE = ("make", "model", "serial", "asset_tag", "location", "installed", "warranty_end", "criticality", "notes")
+                   "warranty_end", "criticality", "qty", "notes", "bay_id", "purchase_date", "purchase_cost", "type_code")
+LIFT_EDITABLE = ("make", "model", "serial", "asset_tag", "location", "installed", "warranty_end", "criticality", "notes",
+                 "purchase_date", "purchase_cost")
 RETIRE_FIELDS = ("retired", "retired_on", "retired_reason")
 
 

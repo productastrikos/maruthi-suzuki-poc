@@ -1,12 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiUrl } from './config'
+import { clearSession, getToken } from './auth'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Any = any
 
+function headers(json = false): Record<string, string> {
+  const h: Record<string, string> = json ? { 'Content-Type': 'application/json' } : {}
+  const t = getToken()
+  if (t) h.Authorization = `Bearer ${t}`
+  return h
+}
+
+function signedOut(r: Response) {
+  if (r.status === 401 && getToken()) clearSession()     // session expired: back to the sign-in screen
+}
+
 export async function getJSON<T = Any>(url: string): Promise<T> {
-  const r = await fetch(apiUrl(url))
-  if (!r.ok) throw new Error(`${r.status} ${url}`)
+  const r = await fetch(apiUrl(url), { headers: headers() })
+  if (!r.ok) {
+    signedOut(r)
+    throw await failure(r, url)
+  }
   return r.json()
 }
 
@@ -20,14 +35,18 @@ async function failure(r: Response, url: string): Promise<Error> {
 }
 
 async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const r = await fetch(apiUrl(url), { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-  if (!r.ok) throw await failure(r, url)
+  const r = await fetch(apiUrl(url), { method, headers: headers(true), body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!r.ok) {
+    signedOut(r)
+    throw await failure(r, url)
+  }
   return r.json()
 }
 
 export const postJSON = <T = Any>(url: string, body: unknown = {}) => send<T>('POST', url, body)
 export const patchJSON = <T = Any>(url: string, body: unknown = {}) => send<T>('PATCH', url, body)
 export const deleteJSON = <T = Any>(url: string) => send<T>('DELETE', url)
+export const putJSON = <T = Any>(url: string, body: unknown = {}) => send<T>('PUT', url, body)
 
 export function usePoll<T = Any>(url: string | null, intervalMs: number) {
   const [data, setData] = useState<T | null>(null)

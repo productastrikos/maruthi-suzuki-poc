@@ -200,6 +200,8 @@ class Database:
         # equipment work is "maintenance" (in a dealer workshop "service" means servicing customers' cars)
         for old, new in (("Planned service", "Planned maintenance"), ("Other service", "Other maintenance")):
             self.x("UPDATE service_log SET kind=? WHERE kind=?", (new, old))
+        from .governance import ensure_schema          # logins, audit, master lists, approvals (imported late: no cycle)
+        ensure_schema(self)
 
     def q(self, sql, params=()):
         with self.lock:

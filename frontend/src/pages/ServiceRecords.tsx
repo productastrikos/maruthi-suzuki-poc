@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { usePoll, type Any } from '../api'
-import { KpiCard } from '../components'
-import { apiUrl } from '../config'
+import { DataBadge, KpiCard } from '../components'
+import { can, useFileUrl, useSession } from '../auth'
 import { dateYIST, dateTimeIST, duration, inr, inrShort } from '../format'
 import { IFile, IRupee, ITicket, IWrench } from '../icons'
 import { Impact, Priority, TicketStatus } from '../maint'
-import { CompleteServiceModal, DocIcon, DueBadge, KIND_LABEL, PROOF_KINDS, ProofChips, ResolveTicketModal } from '../serviceUi'
+import { CompleteServiceModal, DocIcon, DueBadge, KIND_LABEL, PROOF_KINDS, ProofChips, RepairDoneModal } from '../serviceUi'
 
 const KIND_TONE: Record<string, string> = { 'Breakdown repair': 'b-red', 'Planned maintenance': 'b-blue', 'PM visit': 'b-blue', Calibration: 'b-purple' }
 const DOC_TONE: Record<string, string> = { challan: 'b-purple', po: 'b-blue', invoice: 'b-green' }
@@ -14,6 +14,8 @@ const ATTACHED: Record<string, string> = { asset: 'Uploaded', service: 'Maintena
 type Tab = 'awaiting' | 'done' | 'docs'
 
 export default function ServiceRecords() {
+  const me = useSession()
+  const file = useFileUrl()
   const initial = (new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab') as Tab) || 'awaiting'
   const [tab, setTab] = useState<Tab>(['awaiting', 'done', 'docs'].includes(initial) ? initial : 'awaiting')
   const awaiting = usePoll<Any>('/api/v1/service/awaiting', 15000)
@@ -50,12 +52,12 @@ export default function ServiceRecords() {
 
       {s && (
         <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          <KpiCard icon={<ITicket />} title="Awaiting Completion" value={s.breakdowns + s.planned}
-            subs={[{ lbl: 'Breakdowns', val: s.breakdowns }, { lbl: 'Due / overdue', val: s.planned }]}
+          <KpiCard icon={<ITicket />} title="Open work" value={s.breakdowns + s.planned}
+            subs={[{ lbl: 'Not working', val: s.breakdowns }, { lbl: 'Due / late', val: s.planned }]}
             status={s.breakdowns + s.planned ? { text: 'OPEN WORK', tone: 'warn' } : { text: 'ALL CLOSED', tone: 'good' }} />
           <KpiCard icon={<IWrench />} title="Completed · 30 days" value={s.completed_30d} subs={[{ lbl: 'Records', val: recs.length }, { lbl: 'Next due', val: 'auto-updated' }]}
             status={{ text: 'UPDATED ON SAVE', tone: 'muted' }} />
-          <KpiCard icon={<IRupee />} title="Maintenance Spend · 30 days" value={inrShort(s.spend_30d)} subs={[{ lbl: 'Repairs + maintenance', val: 'all equipment' }]} status={{ text: 'AS RECORDED', tone: 'muted' }} />
+          <KpiCard icon={<IRupee />} title="Maintenance spend · 30 days" value={inrShort(s.spend_30d)} subs={[{ lbl: 'Repairs + maintenance', val: 'approved work' }, { lbl: 'Note', val: 'in-house jobs have no cost' }]} status={{ text: 'AS RECORDED', tone: 'muted' }} />
           <KpiCard icon={<IFile />} title="Documents on File" value={allDocs.length}
             subs={[{ lbl: 'Challans / POs', val: nDocs(['challan', 'po']) }, { lbl: 'Invoices', val: nDocs(['invoice']) }]}
             status={{ text: 'DASHBOARD + SHOP FLOOR', tone: 'muted' }} />
@@ -67,6 +69,7 @@ export default function ServiceRecords() {
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'awaiting'} className={`tab ${tab === 'awaiting' ? 'active' : ''}`} onClick={() => setTab('awaiting')}>Awaiting completion ({breakdowns.length + planned.length})</button>
             <button role="tab" aria-selected={tab === 'done'} className={`tab ${tab === 'done' ? 'active' : ''}`} onClick={() => setTab('done')}>Completed ({recs.length})</button>
+            <DataBadge />
             <button role="tab" aria-selected={tab === 'docs'} className={`tab ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>Documents ({allDocs.length})</button>
           </div>
           {tab === 'done' && (
@@ -101,14 +104,15 @@ export default function ServiceRecords() {
                       <td><TicketStatus s={t.status} /></td>
                       <td>{t.sla.assignee ? t.sla.assignee.name : <span className="badge b-red">UNASSIGNED</span>}</td>
                       <td className="num">{duration(t.age_s)}</td>
-                      <td><div className="row-actions"><button className="btn btn-sm btn-primary" onClick={() => setResolving(t)}>Resolve</button>
+                      <td><div className="row-actions">{t.status === 'waiting_approval' ? <a className="btn btn-sm" href="#/approvals">Waiting for approval</a>
+                        : can(me, 'work.do') && <button className="btn btn-sm btn-primary" onClick={() => setResolving(t)}>Send for approval</button>}
                         <a className="btn btn-sm" href={`#/ticket/${t.id}`}>Open</a></div></td>
                     </tr>))}
                 </tbody>
               </table>
               {awaiting.data && !breakdowns.length && <div className="empty">No open breakdowns.</div>}
             </div>
-            <div className="group-lbl" style={{ padding: '14px 16px 0' }}>Planned maintenance · overdue or due soon</div>
+            <div className="group-lbl" style={{ padding: '14px 16px 0' }}>Planned maintenance · late or due soon</div>
             <div className="table-wrap">
               <table className="t">
                 <thead><tr><th>Equipment</th><th>Planned task</th><th>Due</th><th>Done by</th><th></th></tr></thead>
@@ -119,11 +123,11 @@ export default function ServiceRecords() {
                       <td style={{ maxWidth: 380 }}>{p.task}<div className="card-sub">{p.every_label}</div></td>
                       <td>{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} /></td>
                       <td>{p.vendor ?? 'In-house'}</td>
-                      <td><button className="btn btn-sm btn-primary" onClick={() => setCompleting(p)}>Mark done</button></td>
+                      <td>{can(me, 'work.do') && <button className="btn btn-sm btn-primary" onClick={() => setCompleting(p)}>Send for approval</button>}</td>
                     </tr>))}
                 </tbody>
               </table>
-              {awaiting.data && !planned.length && <div className="empty">Nothing overdue or due soon.</div>}
+              {awaiting.data && !planned.length && <div className="empty">Nothing late or due soon.</div>}
             </div>
           </div>
         )}
@@ -157,7 +161,7 @@ export default function ServiceRecords() {
                 {shownDocs.map((d) => (
                   <tr key={d.id}>
                     <td style={{ whiteSpace: 'nowrap' }}>{dateTimeIST(d.uploaded_at)}</td>
-                    <td><a href={apiUrl(d.url)} target="_blank" rel="noreferrer" className="doc-link"><span className="doc-ico"><DocIcon mime={d.mime} /></span>{d.filename}</a>
+                    <td><a href={file(d.url)} target="_blank" rel="noreferrer" className="doc-link"><span className="doc-ico"><DocIcon mime={d.mime} /></span>{d.filename}</a>
                       {d.note && <div className="card-sub">{d.note}</div>}</td>
                     <td><span className={`badge ${DOC_TONE[d.kind] || 'b-slate'}`}>{(KIND_LABEL[d.kind] || d.label).toUpperCase()}</span></td>
                     <td className="mono">{d.ref_no || '—'}{d.doc_date && <div className="card-sub">{dateYIST(d.doc_date)}</div>}</td>
@@ -174,7 +178,7 @@ export default function ServiceRecords() {
       </div>
 
       {completing && <CompleteServiceModal asset={{ id: completing.asset_id, name: completing.asset.name }} plan={completing} onClose={() => setCompleting(null)} onDone={refresh} />}
-      {resolving && <ResolveTicketModal ticket={resolving} onClose={() => setResolving(null)} onDone={() => { setResolving(null); refresh() }} />}
+      {resolving && <RepairDoneModal ticket={resolving} onClose={() => setResolving(null)} onDone={() => { setResolving(null); refresh() }} />}
     </>
   )
 }

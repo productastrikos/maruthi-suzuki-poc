@@ -38,7 +38,7 @@ export default function Tickets() {
             subs={[{ lbl: 'Response SLA met', val: `${k.response_sla_pct_90d ?? '–'}%` }, { lbl: 'Tickets', val: k.tickets_90d }]}
             status={{ text: (k.response_sla_pct_90d ?? 100) >= 90 ? 'ON TARGET' : 'BELOW 90% TARGET', tone: (k.response_sla_pct_90d ?? 100) >= 90 ? 'good' : 'warn' }} />
           <KpiCard icon={<IWrench />} title="Avg Time to Fix · 90 d" value={num(k.avg_resolution_h_90d, 1)} unit="hrs"
-            subs={[{ lbl: 'Report → resolved', val: 'clock hours' }]} status={{ text: 'ALL ASSETS', tone: 'muted' }} />
+            subs={[{ lbl: 'Report → fix time', val: 'clock hours' }]} status={{ text: 'ALL ASSETS', tone: 'muted' }} />
         </div>
       )}
 
@@ -51,7 +51,7 @@ export default function Tickets() {
                 <button key={v} className={`tab ${kind === v ? 'active' : ''}`} onClick={() => setKind(v)}>{l}</button>))}
             </div>
             <div className="tabs">
-              {[['open', 'Open'], ['resolved', 'Resolved'], ['', 'All']].map(([v, l]) => (
+              {[['open', 'Open'], ['closed', 'Closed'], ['', 'All']].map(([v, l]) => (
                 <button key={v} className={`tab ${scope === v ? 'active' : ''}`} onClick={() => setScope(v)}>{l}</button>))}
             </div>
           </div>

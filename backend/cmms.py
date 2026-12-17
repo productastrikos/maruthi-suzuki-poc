@@ -11,6 +11,7 @@ from .db import Database
 
 OPEN_STATES = ("open", "assigned", "in_progress", "waiting_parts")
 STATUS_LABEL = {"open": "Open", "assigned": "Assigned", "in_progress": "In progress", "waiting_parts": "Waiting for parts",
+                "waiting_approval": "Waiting for approval",
                 "resolved": "Resolved", "closed": "Closed"}
 PRIORITY_LABEL = {"P1": "P1 · Critical", "P2": "P2 · High", "P3": "P3 · Medium", "P4": "P4 · Low"}
 
@@ -90,7 +91,7 @@ class CMMS:
         sql = "SELECT * FROM tickets WHERE 1=1"
         params = []
         if status == "open":
-            sql += " AND status IN ('open','assigned','in_progress','waiting_parts')"
+            sql += " AND status IN ('open','assigned','in_progress','waiting_parts','waiting_approval')"
         elif status == "resolved":
             sql += " AND status IN ('resolved','closed')"
         elif status:

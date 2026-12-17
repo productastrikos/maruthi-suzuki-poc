@@ -38,7 +38,7 @@ export default function Vendors() {
     <>
       <div className="page-head">
         <div>
-          <h2>Vendors &amp; SLA</h2>
+          <h2>Outside companies (vendors) &amp; SLA</h2>
           <div className="sub">Maintenance partners and in-house team · SLA measured on every ticket over the last 180 days · use for AMC negotiation</div>
         </div>
       </div>

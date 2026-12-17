@@ -1,5 +1,5 @@
 import { PILOT_DEALER_ID, PILOT_DEALER_NAME, WORKSHOPS } from '../data/network'
-import GeoMap from '../geo/GeoMap'
+import IndiaMap from '../geo/IndiaMap'
 
 const STEPS = ['Dealer details', 'Verify admin', 'Add workshops', 'Invite users', 'Submit for approval']
 
@@ -94,7 +94,7 @@ export default function Onboarding({ step }: { step: number }) {
                   <button className="btn btn-primary" style={{ marginTop: 12 }}>+ Add workshop</button>
                 </div>
                 <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
-                  <GeoMap workshops={OUTLETS} height={300} focusKey="onboard" />
+                  <IndiaMap outlets={OUTLETS.map((w) => ({ code: w.id, name: w.name, lat: w.lat, lng: w.lon, on_time_pct: w.compliance, machines: w.equipment, region: w.region, pilot: w.iot === 'pilot' }))} onPick={() => undefined} height={300} />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   <div className="card-title" style={{ margin: '6px 0 8px' }}>Workshops added ({OUTLETS.length})</div>

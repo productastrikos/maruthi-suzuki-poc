@@ -9,6 +9,65 @@ This demo has two parts:
 2. **Two-post lift monitoring (IoT) – proposed.** Sensor kit, gateways and lift analytics. The backend and gateway
    simulator still run, but these screens are hidden in the dashboard (see below).
 
+## Sign in, roles and what each one sees (17 Dec changes)
+
+Everyone signs in personally (no shared accounts, no "Signed in as" dropdown). Sign-in lives in `backend/auth.py` and
+`frontend/src/auth.ts` so it can be swapped for MSIL's production sign-in later.
+
+* **Outlet staff:** mobile number + OTP. The OTP is mocked: it is always **123456**.
+* **MSIL users:** email + password (demo password **demo1234**).
+* The sign-in screen has a **Demo accounts** panel (labelled *Demo only*) for one-tap sign-in:
+
+| Demo account | Role | Signs in with | Lands on |
+|---|---|---|---|
+| Network Admin, ND | network_admin | nd.admin@msil.demo | Machine health (landing) · Master lists, Audit log, Users |
+| DPM Service, HO | ho_viewer | dpm.service@msil.demo | Machine health across the network (all India, read-only) |
+| RSM, RO Bengaluru South | regional_viewer | rsm.blr@msil.demo | Landing filtered to RO Bengaluru (read-only) |
+| Dealer Admin, Dealer Group S-01 | dealer_admin | 98000 00101 + OTP | Landing filtered to the dealer's 15 outlets |
+| Works Manager, Pilot workshop | workshop_manager | 98000 00102 + OTP | Machines register (desktop) · Approvals; shop-floor home on a phone |
+| Supervisor Vinod R, Pilot workshop | supervisor | 98000 00103 + OTP | Shop-floor home with approvals for small jobs |
+| Technician Suresh M, Pilot workshop | technician | 98000 00104 + OTP | Shop-floor home only (no vendors, contracts, dashboards) |
+
+Every API call is checked on the server against the role's permissions and the user's scope (all India, an RO, a parent
+dealer or one outlet): see `RULES` in `backend/app.py` and `PERMS` in `backend/auth.py`. The **audit log** records who
+changed what (old and new value) for master uploads, machines, plans and date changes, evidence, send for approval,
+approve and send back. Machine pages have an *Activity history* tab; the Network Admin has an *Audit log* page.
+
+**Approval before closing.** Work done (planned job or repair) is *sent for approval*; a different person approves it
+(*OK, close it*) or sends it back with a reason. Nobody can approve their own work. Repairs and anything with a bill or
+certificate go to the workshop manager; small in-house jobs can be approved by the supervisor. A machine's "not
+working" time stops at the fix time the technician records; waiting for approval is counted separately. Alerts clear only
+after approval. Evidence is mandatory: a **bill** for paid or outside-company work, a **certificate** with its
+valid-until date for calibration / inspection certificates, otherwise a **photo taken in the app + the checklist**.
+
+**Alerts** go only to outlet users and show the owner, the state (Sent → Seen "OK, I will do it" → Done) and who they go
+to next if ignored. Trigger times are in *Settings* (workshop manager).
+
+**Master lists** (Network Admin): machine types, maintenance tasks, outlet formats, bay types, outlets, versions and
+requests. Download the template (.xlsx), fill it, upload it: row-level errors, then a preview (added / changed / retired),
+then *Publish* creates a new version. *Add machine* offers only the types allowed for the outlet's format; workshops can
+ask for a new type. Duplicate make + serial is blocked. Machines are deactivated with a reason, never deleted.
+
+**Landing page and map.** HO / RO / dealer users land on *Machine health across the network* (scope-filtered). The map is
+drawn only from `frontend/public/maps/india_official.geojson` (Survey of India outline, to be supplied by the team; see
+`frontend/public/maps/README.md`). Until that file exists the page shows "Official India map file pending" and a region
+grid. There is no tile layer or world boundary data in the app. Benefits figures come from `config/benefits.json` and
+are labelled *Estimate*.
+
+**Phone view (shop floor).** `#/floor`: Home with four big buttons (Machine not working, Work done, My jobs, Scan
+sticker), a bottom bar, a language switch (EN / हिं / ಕನ್ನಡ, remembered per user), Help on every screen, a summary
+before sending, in-app camera photos (gallery photos are refused as evidence), hold-to-record voice notes, QR scanning
+with the browser camera (BarcodeDetector; pick-list fallback). Installable as a PWA ("Machine Care"); camera, scanning
+and install need HTTPS (or localhost). Hindi and Kannada strings are in `frontend/src/i18n/hi.ts` / `kn.ts`
+(**TODO: native speaker review**).
+
+**Reports & budget.** Overview report and machine report as Excel or PDF (scope-filtered), and planned vs actual
+maintenance cost by quarter (April to March). Machine pages show purchase cost, current value (straight-line, 15 years,
+5% residual by default, shown as an assumption), warranty and an *AMC suggested* flag.
+
+Backend checks: `tests/smoke_governance.py` (roles, scope, approvals, alerts, masters, reports) and
+`tests/smoke_workflow.py`.
+
 ## Deploy on the server
 
 See **[DEPLOY.md](DEPLOY.md)** – pm2 + nginx per `deployment_context.md`:

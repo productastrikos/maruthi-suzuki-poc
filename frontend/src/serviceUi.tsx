@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { getJSON, postJSON, usePoll, type Any } from './api'
-import { apiUrl } from './config'
 import { dateYIST, inr } from './format'
 import { notifyChanged } from './flow'
 import { ICheckCircle, IFile, IImage, IX } from './icons'
 import { Modal } from './maint'
+import { useFileUrl } from './auth'
+import { StatusChip } from './status'
 
 // ------------------------------------------------------------------ due / state badges
 export function DueBadge({ state, days }: { state: string; days: number }) {
-  if (state === 'overdue') return <span className="badge b-red">{-days} d overdue</span>
-  if (state === 'due_soon') return <span className="badge b-amber">{days === 0 ? 'Due today' : `Due in ${days} d`}</span>
-  if (state === 'upcoming') return <span className="badge b-blue">In {days} d</span>
-  return <span className="badge b-slate">In {days} d</span>
+  if (state === 'overdue') return <StatusChip kind="late" text={days === -1 ? 'Late by 1 day' : `Late by ${-days} days`} />
+  if (state === 'due_soon') return <StatusChip kind="due" text={days === 0 ? 'Due today' : days === 1 ? 'Due in 1 day' : `Due in ${days} days`} />
+  return <span className="badge b-slate">In {days} days</span>
 }
 
 export const todayISO = () => new Date(Date.now() + 19800_000).toISOString().slice(0, 10)
@@ -21,8 +21,8 @@ export const tsToIso = (ts: number) => new Date(ts * 1000 + 19800_000).toISOStri
 // ------------------------------------------------------------------ documents (optional: invoices, challans, POs, reports, photos)
 export interface ProofFile { kind: string; filename: string; mime: string; data: string; size: number }
 
-export const PROOF_KINDS: [string, string][] = [['invoice', 'Invoice'], ['challan', 'Delivery challan'], ['po', 'Purchase order'],
-  ['service_report', 'Maintenance report'], ['photo', 'Photo'], ['certificate', 'Certificate'], ['other', 'Other']]
+export const PROOF_KINDS: [string, string][] = [['invoice', 'Bill (invoice)'], ['challan', 'Delivery challan'], ['po', 'Purchase order'],
+  ['service_report', 'Maintenance report'], ['photo', 'Photo'], ['certificate', 'Certificate'], ['voice_note', 'Voice note'], ['other', 'Other']]
 export const KIND_LABEL = Object.fromEntries(PROOF_KINDS) as Record<string, string>
 export const MAX_FILE = 6 * 1024 * 1024
 export const MAX_FILES = 5
@@ -40,7 +40,7 @@ export const readB64 = (f: File) => new Promise<string>((res, rej) => {
   r.readAsDataURL(f)
 })
 
-export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; setFiles: (f: ProofFile[]) => void; cost: number }) {
+export function ProofPicker({ files, setFiles, cost, required }: { files: ProofFile[]; setFiles: (f: ProofFile[]) => void; cost: number; required?: string }) {
   const input = useRef<HTMLInputElement>(null)
   const [err, setErr] = useState('')
   const [over, setOver] = useState(false)
@@ -51,14 +51,15 @@ export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; set
       if (next.length >= MAX_FILES) { setErr(`At most ${MAX_FILES} documents.`); break }
       if (!ACCEPT.split(',').includes(f.type)) { setErr(`${f.name}: only PDF, PNG, JPG or WebP files.`); continue }
       if (f.size > MAX_FILE) { setErr(`${f.name} is larger than 6 MB.`); continue }
-      const kind = cost > 0 && !next.some((x) => x.kind === 'invoice') ? 'invoice' : f.type.startsWith('image/') ? 'photo' : 'service_report'
+      const kind = required && !next.some((x) => x.kind === required) ? required
+        : cost > 0 && !next.some((x) => x.kind === 'invoice') ? 'invoice' : f.type.startsWith('image/') ? 'other' : 'service_report'
       next.push({ kind, filename: f.name, mime: f.type, data: await readB64(f), size: f.size })
     }
     setFiles(next)
   }
   return (
     <div className="field">
-      <label>Documents (optional) · invoice, challan, PO, maintenance report or photo</label>
+      <label>{required === 'invoice' ? 'Bill (required) and any other documents' : required === 'certificate' ? 'Certificate (required) and any other documents' : 'Documents · bill, challan, PO, maintenance report'}</label>
       <div className={`dropzone ${over ? 'over' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}>
@@ -85,12 +86,13 @@ export function ProofPicker({ files, setFiles, cost }: { files: ProofFile[]; set
 }
 
 export function ProofChips({ proofs }: { proofs: Any[] }) {
+  const file = useFileUrl()
   if (!proofs?.length) return <span className="tone-muted">—</span>
   return (
     <span className="proof-chips">
       {proofs.map((p) => (
-        <a key={p.id} className="proof-chip" href={apiUrl(p.url)} target="_blank" rel="noreferrer" title={`${p.filename} · uploaded by ${p.uploaded_by || '–'}`}>
-          {p.mime.startsWith('image/') ? <img src={apiUrl(p.url)} alt="" /> : <span><DocIcon mime={p.mime} size={14} /></span>}
+        <a key={p.id} className="proof-chip" href={file(p.url)} target="_blank" rel="noreferrer" title={`${p.filename} · uploaded by ${p.uploaded_by || '–'}`}>
+          {p.mime.startsWith('image/') ? <img src={file(p.url)} alt="" /> : <span><DocIcon mime={p.mime} size={14} /></span>}
           {KIND_LABEL[p.kind] || 'Document'}{p.ref_no ? ` · ${p.ref_no}` : ''}
         </a>
       ))}
@@ -98,19 +100,30 @@ export function ProofChips({ proofs }: { proofs: Any[] }) {
   )
 }
 
-// ------------------------------------------------------------------ complete planned / unplanned maintenance
+// ------------------------------------------------------------------ work done on the desktop -> send for approval
+// The evidence a job needs: a bill for paid or outside-company work, a certificate (with valid-until date) for
+// calibration and inspection certificates, otherwise a photo taken in the app plus the checklist (on the phone).
+export function evidenceRule(evidence: string | undefined, taskType: string | undefined, outside: boolean, cost: number) {
+  if (evidence === 'Certificate' || (taskType === 'Calibration' && outside)) return 'Certificate'
+  if (outside || cost > 0) return 'Bill'
+  return 'Photo+Checklist'
+}
+const RULE_TEXT: Record<string, string> = {
+  Bill: 'Bill needed (paid or outside-company work)', Certificate: 'Certificate with its valid-until date needed',
+  'Photo+Checklist': 'Photo taken in the app + checklist needed: send this job from the shop-floor view on a phone',
+}
+
 export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   asset: { id: string; name: string }; plan?: Any | null; plans?: Any[]; onClose: () => void; onDone: (r: Any) => void
 }) {
   const options = plans ?? (plan ? [plan] : [])
-  const [planId, setPlanId] = useState<string>(plan?.id ?? '')
+  const [planId, setPlanId] = useState<string>(plan?.id ?? options[0]?.id ?? '')
   const cur = options.find((p) => p.id === planId)
-  const [summary, setSummary] = useState(plan?.task ?? '')
+  const [summary, setSummary] = useState(plan?.task ?? options[0]?.task ?? '')
   const [doneOn, setDoneOn] = useState(todayISO())
-  const [by, setBy] = useState<string>(plan?.vendor_id ?? 'T-01')
-  const [otherName, setOtherName] = useState('')
+  const [by, setBy] = useState<string>(plan?.vendor_id ?? options[0]?.vendor_id ?? 'T-01')
   const [cost, setCost] = useState('')
-  const [notes, setNotes] = useState('')
+  const [certUntil, setCertUntil] = useState('')
   const [files, setFiles] = useState<ProofFile[]>([])
   const [who, setWho] = useState<Any[]>([])
   const [busy, setBusy] = useState(false)
@@ -118,14 +131,19 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
   const [result, setResult] = useState<Any>(null)
   useEffect(() => { getJSON('/api/v1/assignees').then(setWho).catch(() => setWho([])) }, [])
   const amount = Number(cost) || 0
-  const missing = !summary.trim() || (by === 'other' && !otherName.trim())
+  const outside = who.some((o) => o.id === by && o.type === 'vendor')
+  const rule = evidenceRule(cur?.evidence, cur?.task_type, outside, amount)
+  const kinds = files.map((f) => f.kind)
+  const missing = !cur ? 'Choose the job' : rule === 'Photo+Checklist' ? RULE_TEXT[rule]
+    : rule === 'Bill' && !kinds.includes('invoice') ? 'Add the bill' : rule === 'Certificate' && !kinds.includes('certificate') ? 'Add the certificate'
+      : rule === 'Certificate' && !certUntil ? 'Enter the certificate valid-until date' : ''
 
   const submit = async () => {
     setBusy(true); setErr('')
     try {
-      const r = await postJSON('/api/v1/service/complete', {
-        asset_id: asset.id, plan_id: planId || undefined, summary: summary.trim(), done_on: isoToTs(doneOn), cost: amount, notes,
-        done_by_id: by === 'other' ? undefined : by, done_by_name: by === 'other' ? otherName.trim() : undefined,
+      const r = await postJSON('/api/v1/work/submit', {
+        kind: 'planned', plan_id: planId, summary: summary.trim(), done_on: isoToTs(doneOn), cost: amount, done_by_id: by,
+        cert_valid_until: certUntil ? isoToTs(certUntil) : undefined,
         proofs: files.map(({ kind, filename, mime, data }) => ({ kind, filename, mime, data })),
       })
       setResult(r)
@@ -136,26 +154,24 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
 
   if (result) {
     return (
-      <Modal title="Maintenance recorded" sub={asset.name} onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
+      <Modal title="Sent for approval" sub={asset.name} onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
         <div style={{ textAlign: 'center', padding: '10px 0' }}>
           <div className="tone-good"><ICheckCircle size={44} /></div>
-          <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>Dashboard updated</div>
-          {result.plan && <div className="card-sub" style={{ marginTop: 6, fontSize: 12.5 }}>Next “{result.plan.task}” is due <b>{dateYIST(result.plan.due)}</b> ({result.plan.every_label.toLowerCase()}).</div>}
-          {result.record?.proofs?.length > 0 && <div style={{ marginTop: 10 }}><ProofChips proofs={result.record.proofs} /></div>}
-          <a href="#/service" className="btn btn-sm" style={{ display: 'inline-block', marginTop: 12 }} onClick={onClose}>View in maintenance records</a>
+          <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>Waiting for approval by the {result.approver_role === 'supervisor' ? 'supervisor or workshop manager' : 'workshop manager'}</div>
+          <div className="card-sub" style={{ marginTop: 6 }}>The job stays due and its reminder stays on until someone else approves it. Nobody approves their own work.</div>
+          <a href="#/approvals" className="btn btn-sm" style={{ display: 'inline-block', marginTop: 12 }} onClick={onClose}>Open Approvals</a>
         </div>
       </Modal>
     )
   }
   return (
-    <Modal title="Mark maintenance done" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
+    <Modal title="Work done: send for approval" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || missing} onClick={submit}>{busy ? 'Saving…' : 'Save'}</button></>}>
-      {plans && (
-        <div className="field"><label>Which planned task?</label>
+        <button className="btn btn-primary" disabled={busy || !!missing} onClick={submit} title={missing}>{busy ? 'Sending…' : 'Send for approval'}</button></>}>
+      {options.length > 1 && (
+        <div className="field"><label>Which planned job?</label>
           <select value={planId} onChange={(e) => { setPlanId(e.target.value); const p = options.find((x) => x.id === e.target.value); setSummary(p?.task ?? ''); if (p?.vendor_id) setBy(p.vendor_id) }}>
-            <option value="">Unplanned maintenance / other work</option>
-            {options.map((p) => <option key={p.id} value={p.id}>{p.task} · {p.state === 'overdue' ? `${-p.days_left} d overdue` : `due ${dateYIST(p.due)}`}</option>)}
+            {options.map((p) => <option key={p.id} value={p.id}>{p.task} · {p.state === 'overdue' ? `late by ${-p.days_left} days` : `due ${dateYIST(p.due)}`}</option>)}
           </select></div>
       )}
       <div className="field"><label>What was done</label>
@@ -164,49 +180,55 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
         <div className="field"><label>Date done</label><input type="date" value={doneOn} max={todayISO()} onChange={(e) => setDoneOn(e.target.value)} /></div>
         <div className="field"><label>Cost (₹) · 0 if covered</label><input type="number" min="0" value={cost} placeholder="0" onChange={(e) => setCost(e.target.value)} /></div>
       </div>
-      <div className="field-row">
-        <div className="field"><label>Done by</label>
-          <select value={by} onChange={(e) => setBy(e.target.value)}>
-            <optgroup label="In-house">{who.filter((o) => o.type === 'in_house').map((o) => <option key={o.id} value={o.id}>{o.name} · {o.detail}</option>)}</optgroup>
-            <optgroup label="Vendors">{who.filter((o) => o.type === 'vendor').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</optgroup>
-            <option value="other">Someone else…</option>
-          </select></div>
-        {by === 'other' ? <div className="field"><label>Name / company</label><input value={otherName} onChange={(e) => setOtherName(e.target.value)} /></div>
-          : <div className="field"><label>Notes (optional)</label><input value={notes} onChange={(e) => setNotes(e.target.value)} /></div>}
-      </div>
-      <ProofPicker files={files} setFiles={setFiles} cost={amount} />
+      <div className="field"><label>Done by</label>
+        <select value={by} onChange={(e) => setBy(e.target.value)}>
+          <optgroup label="In-house">{who.filter((o) => o.type === 'in_house').map((o) => <option key={o.id} value={o.id}>{o.name} · {o.detail}</option>)}</optgroup>
+          <optgroup label="Outside companies">{who.filter((o) => o.type === 'vendor').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</optgroup>
+        </select></div>
+      <div className={`evidence-rule ${missing ? 'missing' : 'ok'}`}><b>Mandatory evidence:</b> {RULE_TEXT[rule]}
+        {rule === 'Photo+Checklist' && cur && <> · <a href={`#/floor/work?job=planned:${cur.id}`}>open on the shop-floor view</a></>}</div>
+      {rule === 'Certificate' && <div className="field"><label>Certificate valid until</label><input type="date" value={certUntil} onChange={(e) => setCertUntil(e.target.value)} /></div>}
+      {rule !== 'Photo+Checklist' && <ProofPicker files={files} setFiles={setFiles} cost={amount} required={rule === 'Bill' ? 'invoice' : 'certificate'} />}
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
     </Modal>
   )
 }
 
-// ------------------------------------------------------------------ resolve a breakdown ticket
-export function ResolveTicketModal({ ticket, onClose, onDone }: { ticket: Any; onClose: () => void; onDone: () => void }) {
-  const [rc, setRc] = useState({ root_cause: '', action_taken: '', cost: '' })
+// ------------------------------------------------------------------ repair done on the desktop -> send for approval
+export function RepairDoneModal({ ticket, onClose, onDone }: { ticket: Any; onClose: () => void; onDone: () => void }) {
+  const [rc, setRc] = useState({ action_taken: '', cost: '' })
+  const [fixed, setFixed] = useState(new Date(Date.now() + 19800_000).toISOString().slice(0, 16))
   const [files, setFiles] = useState<ProofFile[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const amount = Number(rc.cost) || 0
+  const vendor = ticket.sla?.assignee?.type === 'vendor'
+  const rule = evidenceRule(undefined, undefined, vendor, amount)
+  const missing = !rc.action_taken.trim() ? 'Describe the repair' : rule === 'Photo+Checklist' ? RULE_TEXT[rule] : !files.some((f) => f.kind === 'invoice') ? 'Add the bill' : ''
   const submit = async () => {
     setBusy(true); setErr('')
     try {
-      await postJSON(`/api/v1/tickets/${ticket.id}/status`, {
-        status: 'resolved', root_cause: rc.root_cause || undefined, action_taken: rc.action_taken.trim(), cost: amount,
-        proofs: files.map(({ kind, filename, mime, data }) => ({ kind, filename, mime, data })),
+      await postJSON('/api/v1/work/submit', {
+        ticket_id: ticket.id, summary: rc.action_taken.trim(), cost: amount, fixed_at: Date.parse(`${fixed}:00+05:30`) / 1000,
+        done_by_id: vendor ? ticket.assignee_id : undefined, proofs: files.map(({ kind, filename, mime, data }) => ({ kind, filename, mime, data })),
       })
       onDone()
       notifyChanged()
     } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
   }
   return (
-    <Modal title="Repair done: mark resolved" sub={`${ticket.id} · ${ticket.title}`} onClose={onClose}
+    <Modal title="Repair done: send for approval" sub={`${ticket.id} · ${ticket.title}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || !rc.action_taken.trim()} onClick={submit}>{busy ? 'Saving…' : 'Resolve'}</button></>}>
-      <div className="field"><label>Root cause</label><textarea value={rc.root_cause} placeholder={ticket.root_cause || 'What failed and why'} onChange={(e) => setRc({ ...rc, root_cause: e.target.value })} /></div>
-      <div className="field"><label>Action taken</label><textarea value={rc.action_taken} placeholder="Repair done, parts replaced, test result" onChange={(e) => setRc({ ...rc, action_taken: e.target.value })} /></div>
-      <div className="field"><label>Repair cost (₹) · 0 if covered by AMC</label><input type="number" min="0" value={rc.cost} placeholder="0" onChange={(e) => setRc({ ...rc, cost: e.target.value })} /></div>
-      <ProofPicker files={files} setFiles={setFiles} cost={amount} />
-      <div className="hint">The asset goes back to “running” and its alerts clear once the repair is resolved.</div>
+        <button className="btn btn-primary" disabled={busy || !!missing} title={missing} onClick={submit}>{busy ? 'Sending…' : 'Send for approval'}</button></>}>
+      <div className="field"><label>What was repaired</label><textarea value={rc.action_taken} placeholder="Repair done, parts replaced, test result" onChange={(e) => setRc({ ...rc, action_taken: e.target.value })} /></div>
+      <div className="field-row">
+        <div className="field"><label>Working again at (fix time)</label><input type="datetime-local" value={fixed} onChange={(e) => setFixed(e.target.value)} /></div>
+        <div className="field"><label>Repair cost (₹) · 0 if covered by AMC</label><input type="number" min="0" value={rc.cost} placeholder="0" onChange={(e) => setRc({ ...rc, cost: e.target.value })} /></div>
+      </div>
+      <div className={`evidence-rule ${missing ? 'missing' : 'ok'}`}><b>Mandatory evidence:</b> {RULE_TEXT[rule]}
+        {rule === 'Photo+Checklist' && <> · <a href={`#/floor/work?job=breakdown:${ticket.id}`}>open on the shop-floor view</a></>}</div>
+      {rule === 'Bill' && <ProofPicker files={files} setFiles={setFiles} cost={amount} required="invoice" />}
+      <div className="hint">"Not working" time stops at the fix time. The ticket closes and its alert clears only after someone else approves it.</div>
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
     </Modal>
   )
@@ -234,7 +256,7 @@ export function ServicePanel({ assetId, assetName }: { assetId: string; assetNam
                 <tr key={p.id}>
                   <td><b>{p.task}</b><div className="card-sub">{p.every_label} · last {p.last_done.legacy ? '~' : ''}{dateYIST(p.last_done.ts)}</div></td>
                   <td>{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} /></td>
-                  <td><button className="btn btn-sm" onClick={() => setDone(p)}>Mark done</button></td>
+                  <td><button className="btn btn-sm" onClick={() => setDone(p)}>Work done</button></td>
                 </tr>
               ))}
               {plans.data && !list.length && <tr><td colSpan={3} className="empty">No planned tasks</td></tr>}

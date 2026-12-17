@@ -1,44 +1,81 @@
-import { ROLES, type RoleId } from '../roles'
+// Sign in: phone number + OTP for outlet staff, email + password for MSIL users (all calls go through auth.ts).
+// A "Demo accounts" panel signs in with one tap; it is labelled Demo only.
+import { useEffect, useState } from 'react'
+import { getJSON, postJSON, type Any } from '../api'
+import { setSession, type Me } from '../auth'
+import { LANGS, initLang, setLang, t, useLang } from '../i18n'
+import { homeFor, ROLE_LABEL } from '../roles'
 
-const WHAT: Record<RoleId, string[]> = {
-  ho: ['India map of all dealer workshops', 'Compliance, availability and overdue by region / RO / dealer', 'Equipment master and dealer onboarding'],
-  ro: ['Region map filtered to own RO', 'Dealer and workshop drill-down', 'Approve dealer onboarding'],
-  dealer: ['All own workshops on one page', 'Reports for each outlet', 'Add workshops and invite users'],
-  workshop: ['Equipment register and schedules', 'Maintenance due, reminders and completion records', 'Breakdown tickets, AMC and vendors'],
-  tech: ['Shop-floor screens in plain words', 'Add machines and pick the lift type', 'Record work done, upload challans and POs'],
-}
-
-export default function Login({ onPick }: { onPick: (r: RoleId) => void }) {
+export default function Login() {
+  const lang = useLang()
+  const [tab, setTab] = useState<'outlet' | 'msil'>('outlet')
+  const [phone, setPhone] = useState('')
+  const [sent, setSent] = useState(false)
+  const [otp, setOtp] = useState('')
+  const [email, setEmail] = useState('')
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [demo, setDemo] = useState<Any>(null)
+  useEffect(() => { initLang(); getJSON('/api/v1/auth/demo-accounts').then(setDemo).catch(() => setDemo(null)) }, [])
+  const done = (r: { token: string; user: Me }) => {
+    setSession(r.token, r.user)
+    initLang(r.user.id, r.user.lang)
+    window.location.hash = homeFor(r.user, window.innerWidth < 480)
+  }
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setErr('')
+    try { await fn() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: '440px 1fr', background: 'var(--bg)' }}>
-      <div style={{ background: 'linear-gradient(160deg, #1b1e24, #111317)', color: '#e9ecf1', padding: '56px 44px', display: 'flex', flexDirection: 'column' }}>
-        <img src="./astrikos-logo.png" alt="Astrikos" style={{ width: 210 }} />
-        <div style={{ fontSize: 30, fontWeight: 700, marginTop: 48, lineHeight: 1.25 }}>Intelligent Equipment Management System</div>
-        <div style={{ color: '#aab2c0', marginTop: 12, fontSize: 15, lineHeight: 1.6 }}>Workshop equipment register, maintenance schedules, reminders, maintenance records and dashboards for the dealer network.</div>
-        <div style={{ marginTop: 'auto' }}>
-          <div className="field"><label style={{ color: '#aab2c0' }}>Mobile number</label><input defaultValue="+91 98••• ••112" style={{ background: '#1f232b', color: '#fff', borderColor: '#2f3542', fontSize: 15, padding: 12 }} /></div>
-          <button className="btn btn-primary" style={{ width: '100%', marginTop: 12, padding: 12, fontSize: 14 }}>Send OTP</button>
-          <div style={{ color: '#7f8897', fontSize: 12, marginTop: 10 }}>Your role and the dealers / workshops you can see come from your user mapping.</div>
+    <div className="login">
+      <div className="login-card">
+        <div className="login-brand">
+          <img src="./astrikos-logo.png" alt="Astrikos" />
+          <div className="login-lang">{LANGS.map(([l, label]) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => setLang(l)}>{label}</button>)}</div>
         </div>
-      </div>
-      <div style={{ padding: '56px 48px' }}>
-        <div style={{ fontSize: 22, fontWeight: 700 }}>Role-based views</div>
-        <div className="card-sub" style={{ fontSize: 13.5, marginTop: 4 }}>Each hierarchy level lands on its own view. Pick one to explore the demo.</div>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', marginTop: 22 }}>
-          {ROLES.map((r, i) => (
-            <button key={r.id} onClick={() => onPick(r.id)} className="card" style={{ padding: 18, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', borderColor: i === 0 ? '#3b6fe0' : undefined }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>{r.label}</div><span className="badge b-blue">LEVEL {i + 1}</span>
-              </div>
-              <div className="card-sub" style={{ marginTop: 2 }}>{r.who}</div>
-              <ul style={{ margin: '12px 0 0', paddingLeft: 18, fontSize: 13, lineHeight: 1.7, color: 'var(--muted)' }}>
-                {WHAT[r.id].map((w) => <li key={w}>{w}</li>)}
-              </ul>
-              <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--faint)' }}>Data scope: {r.scope}</div>
-            </button>
-          ))}
+        <h1>{t('login.title')}</h1>
+        <div className="login-sub">{t('login.sub')}</div>
+        <div className="login-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'outlet'} className={tab === 'outlet' ? 'on' : ''} onClick={() => setTab('outlet')}>{t('login.outlet')}</button>
+          <button role="tab" aria-selected={tab === 'msil'} className={tab === 'msil' ? 'on' : ''} onClick={() => setTab('msil')}>{t('login.msil')}</button>
         </div>
+        {tab === 'outlet' ? (
+          !sent ? (
+            <form onSubmit={(e) => { e.preventDefault(); run(async () => { await postJSON('/api/v1/auth/otp/request', { phone }); setSent(true) }) }}>
+              <label>{t('login.phone')}<input inputMode="numeric" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98xxxxxxxx" /></label>
+              <button className="fl-btn primary full" disabled={busy || phone.replace(/\D/g, '').length < 10}>{t('login.sendOtp')}</button>
+            </form>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); run(async () => done(await postJSON('/api/v1/auth/otp/verify', { phone, otp }))) }}>
+              <label>{t('login.otp')}<input inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)} maxLength={6} /></label>
+              <button className="fl-btn primary full" disabled={busy || otp.length !== 6}>{t('login.verify')}</button>
+              <button type="button" className="fl-link" onClick={() => { setSent(false); setOtp('') }}>{t('login.change')}</button>
+            </form>
+          )
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); run(async () => done(await postJSON('/api/v1/auth/login', { email, password: pw }))) }}>
+            <label>{t('login.email')}<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+            <label>{t('login.password')}<input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+            <button className="fl-btn primary full" disabled={busy || !email || !pw}>{t('login.signIn')}</button>
+          </form>
+        )}
+        {err && <div className="fl-error">{err}</div>}
       </div>
+
+      {demo && (
+        <div className="login-demo">
+          <div className="login-demo-head"><b>{t('login.demo')}</b><span className="badge b-amber">{t('login.demoOnly').toUpperCase()}</span></div>
+          <div className="card-sub">{t('login.demoHelp', { otp: demo.otp, pw: demo.password })}</div>
+          <div className="login-demo-list">
+            {demo.accounts.map((a: Any) => (
+              <button key={a.id} disabled={busy} onClick={() => run(async () => done(await postJSON('/api/v1/auth/demo-login', { user_id: a.id })))}>
+                <span className="login-demo-name">{a.name}</span>
+                <span className="card-sub">{ROLE_LABEL[a.role as keyof typeof ROLE_LABEL]} · {a.login}</span>
+              </button>))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

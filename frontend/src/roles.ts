@@ -1,38 +1,19 @@
-// Role-based access: each hierarchy level gets its own landing page and navigation.
-export type RoleId = 'ho' | 'ro' | 'dealer' | 'workshop' | 'tech'
+// Roles and where each one lands. The permissions themselves come from the server (user.perms) and are enforced there.
+import type { Me, RoleKey } from './auth'
 
-export interface Role { id: RoleId; label: string; who: string; home: string; scope: string }
-
-export const ROLES: Role[] = [
-  { id: 'ho', label: 'MSIL Head Office', who: 'Service Head · All India', home: '#/network', scope: 'All regions, dealers and workshops' },
-  { id: 'ro', label: 'MSIL Regional Office', who: 'RO Bengaluru · South', home: '#/network/South', scope: 'Dealers and workshops mapped to the RO' },
-  { id: 'dealer', label: 'Parent Dealer', who: 'Dealer Group S-01', home: '#/dealer/S01', scope: 'Own workshops only' },
-  { id: 'workshop', label: 'Workshop', who: 'Pilot workshop', home: '#/equipment', scope: 'Own equipment, schedules and tickets' },
-  { id: 'tech', label: 'Technician', who: 'Pilot workshop', home: '#/floor/home', scope: 'Own jobs: add machines, record work done, upload documents' },
-]
-export const ROLE_BY_ID = Object.fromEntries(ROLES.map((r) => [r.id, r])) as Record<RoleId, Role>
-
-const KEY = 'iems.role'
-export function loadRole(): RoleId {
-  try {
-    const v = localStorage.getItem(KEY) as RoleId | null
-    if (v && ROLE_BY_ID[v]) return v
-  } catch { /* storage blocked */ }
-  return 'workshop'
-}
-export function saveRole(r: RoleId) {
-  try { localStorage.setItem(KEY, r) } catch { /* storage blocked */ }
+export const ROLE_LABEL: Record<RoleKey, string> = {
+  network_admin: 'Network Admin (ND / NDNC)', ho_viewer: 'HO, DPM', regional_viewer: 'RO, RSM', dealer_admin: 'Dealer Admin',
+  workshop_manager: 'Workshop Manager', supervisor: 'Supervisor', technician: 'Technician',
 }
 
-// What each role can open (RBAC matrix used for navigation)
-export const ACCESS: Record<string, RoleId[]> = {
-  network: ['ho', 'ro'],
-  dealer: ['ho', 'ro', 'dealer'],
-  workshop: ['ho', 'ro', 'dealer', 'workshop'],
-  tickets: ['ho', 'ro', 'dealer', 'workshop'],
-  assets: ['ho', 'ro', 'dealer', 'workshop'],
-  vendors: ['ho', 'ro', 'dealer', 'workshop'],
-  onboarding: ['ho', 'ro', 'dealer'],
-  devices: ['ho', 'workshop'],
+export const FLOOR_ROLES: RoleKey[] = ['technician', 'supervisor']
+export const VIEWER_ROLES: RoleKey[] = ['network_admin', 'ho_viewer', 'regional_viewer', 'dealer_admin']
+
+/** Where a user lands after signing in. */
+export function homeFor(u: Me, phone = false): string {
+  if (FLOOR_ROLES.includes(u.role) || (u.role === 'workshop_manager' && phone)) return '#/floor/home'
+  if (u.role === 'workshop_manager') return '#/equipment'
+  return '#/landing'
 }
-export const can = (role: RoleId, area: string) => (ACCESS[area] || []).includes(role)
+
+export const isViewer = (u: Me | null) => !!u && VIEWER_ROLES.includes(u.role)

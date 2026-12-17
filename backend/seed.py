@@ -13,6 +13,7 @@ from shared.registry import IST, LIFT_IDS, WORK_END_H, WORK_START_H
 
 from .analytics import DAY, compute_baselines, day_start
 from .db import DB_PATH, Database
+from .governance import fill_plan_meta, seed_governance
 from .planner import export_user_data, import_user_data, seed_plans, seed_samples
 
 RNG_SEED = 20261202
@@ -302,7 +303,7 @@ def seed(now=None, backlog_minutes=20, verbose=True):
             evs.append((resp + 2 * 3600, "waiting_parts", f"Waiting for parts: {', '.join(parts) or 'spares'}", None))
             evs.append((res - 3 * 3600, "in_progress", "Parts received – repair in progress", None))
         evs.append((res, "resolved", f"Resolved – {act}", None))
-        evs.append((t["closed_at"], "closed", "Closed after load test by works manager – lift back in use", "Vinod R"))
+        evs.append((t["closed_at"], "closed", "Closed after load test by works manager – lift back in use", "Anil K"))
         t["_events"] = evs
 
     # ---- open lift breakdown: GF-L02 tripped mid-lift
@@ -350,9 +351,9 @@ def seed(now=None, backlog_minutes=20, verbose=True):
         for stage in (90, 60, 30):
             ts = d(e_off - stage, 9, 30)
             if ts <= now:
-                reminders.append([cid, f"{stage}-day", ts, "Email + WhatsApp", "Vinod R (Works manager), Service manager"])
+                reminders.append([cid, f"{stage}-day", ts, "Email + WhatsApp", "Anil K (Works manager), Service manager"])
         if e_off < 0:
-            reminders.append([cid, "Expired", d(e_off + 1, 9, 30), "Email + WhatsApp", "Vinod R (Works manager), Service manager"])
+            reminders.append([cid, "Expired", d(e_off + 1, 9, 30), "Email + WhatsApp", "Anil K (Works manager), Service manager"])
             reminders.append([cid, "Escalation", d(e_off + 8, 9, 30), "Email", "Workshop GM"])
 
     EQT = [
@@ -405,7 +406,7 @@ def seed(now=None, backlog_minutes=20, verbose=True):
                 evs.append((resp + 2 * 3600, "waiting_parts", f"Waiting for parts: {', '.join(parts) or 'spares'}", None))
         if res:
             evs.append((res, "resolved", f"Resolved – {act}", None))
-            evs.append((t["closed_at"], "closed", "Closed after functional check by works manager", "Vinod R"))
+            evs.append((t["closed_at"], "closed", "Closed after functional check by works manager", "Anil K"))
         t["_events"] = evs
 
     # ---- ticket ids, events, service-log entries for repairs
@@ -463,7 +464,9 @@ def seed(now=None, backlog_minutes=20, verbose=True):
             "VALUES(?,?,?,?,?,?,?,?,?,?)", alerts)
     seed_plans(db, now)
     seed_samples(db, now, tickets)
+    seed_governance(db, now)
     import_user_data(db, carried)
+    fill_plan_meta(db)
     db.set_meta("history_until", cutoff)
     db.set_meta("lift_trip", db_meta_trip)
     if verbose:

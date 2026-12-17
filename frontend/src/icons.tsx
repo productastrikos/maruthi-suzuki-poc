@@ -112,3 +112,27 @@ export function CatIcon({ id, size = 18, color = 'currentColor' }: { id?: string
 export const AstrikosMark = ({ size = 24 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32"><path d="M4 28 16 4l12 24h-6.6L16 16.8 10.6 28z" fill="#1D1D1B" /></svg>
 )
+
+// ---- shop-floor and status icons
+export const IList = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M9 6h12M9 12h12M9 18h12" /><circle cx="4.5" cy="6" r="1.2" /><circle cx="4.5" cy="12" r="1.2" /><circle cx="4.5" cy="18" r="1.2" /></>)
+export const IHelp = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><circle cx="12" cy="12" r="9.5" /><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4.3" /><path d="M12 17.6h.01" /></>)
+export const IMic = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7" /></>)
+export const IHourglass = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M6 2.5h12M6 21.5h12" /><path d="M7 2.5c0 5 10 6 10 9.5s-10 4.5-10 9.5M17 2.5c0 5-10 6-10 9.5s10 4.5 10 9.5" /></>)
+export const IXCircle = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><circle cx="12" cy="12" r="9.5" /><path d="m15 9-6 6M9 9l6 6" /></>)
+export const IStop = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M8 2.5h8l5.5 5.5v8L16 21.5H8L2.5 16V8z" /><path d="M8 12h8" /></>)
+export const IUndo = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></>)
+export const ILogout = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" /></>)
+export const ISettings = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>)
+export const IReport = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><path d="M14 2.5H6a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8.5z" /><path d="M14 2.5v6h6M8 17v-3M12 17v-6M16 17v-4" /></>)
+export const IDatabase = ({ size = 16, color = 'currentColor' }: P) =>
+  base(size, color, <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>)
