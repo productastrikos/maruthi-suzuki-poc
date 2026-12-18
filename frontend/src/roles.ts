@@ -3,7 +3,7 @@ import type { Me, RoleKey } from './auth'
 
 /** REQ031 role names. The same name is the role's username on the sign-in page (password Astrikos2026 in the demo). */
 export const ROLE_LABEL: Record<RoleKey, string> = {
-  network_admin: 'Network Admin', ho_viewer: 'HO Viewer', regional_viewer: 'Regional Viewer', dealer_admin: 'Dealer Admin',
+  network_admin: 'HO - Network Admin', ho_viewer: 'Executive View', regional_viewer: 'Regional Viewer', dealer_admin: 'Dealer Admin',
   workshop_manager: 'Workshop Manager', supervisor: 'Supervisor', technician: 'Technician',
 }
 export const ROLE_ORDER: RoleKey[] = ['network_admin', 'ho_viewer', 'regional_viewer', 'dealer_admin', 'workshop_manager', 'supervisor', 'technician']

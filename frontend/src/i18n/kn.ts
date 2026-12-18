@@ -67,8 +67,8 @@ const kn: Record<Key, string> = {
   'st.since': '{time} ರಿಂದ ಕೆಟ್ಟಿದೆ',
 
   // ---- roles
-  'role.network_admin': 'ನೆಟ್‌ವರ್ಕ್ ಅಡ್ಮಿನ್',
-  'role.ho_viewer': 'HO ವೀಕ್ಷಕ',
+  'role.network_admin': 'HO - ನೆಟ್‌ವರ್ಕ್ ಅಡ್ಮಿನ್',
+  'role.ho_viewer': 'ಎಕ್ಸಿಕ್ಯೂಟಿವ್ ವ್ಯೂ',
   'role.regional_viewer': 'ಪ್ರಾದೇಶಿಕ ವೀಕ್ಷಕ',
   'role.dealer_admin': 'ಡೀಲರ್ ಅಡ್ಮಿನ್',
   'role.workshop_manager': 'ವರ್ಕ್‌ಶಾಪ್ ಮ್ಯಾನೇಜರ್',

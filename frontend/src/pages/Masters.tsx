@@ -10,13 +10,6 @@ import { CatIcon, ICheck, ICheckCircle, IPlus, IUpload, IXCircle } from '../icon
 import { readB64 } from '../serviceUi'
 import { StatusChip } from '../status'
 
-/** Dummy equipment lists (backend/mastersamples.py): each is the live master plus one visible change. */
-const SAMPLE_LISTS: [number, string, string][] = [
-  [1, 'New machines for main workshops', 'Adds AC recharge machine and headlight tester (must have in ARENA and NEXA) and an optional brake tester.'],
-  [2, 'Tighter list for compact formats', 'Retires the scissor lift, stops nitrogen inflators in ARENA, makes the wheel aligner a must in extension workshops.'],
-  [3, 'Bodyshop list', 'Adds spray booth, dent puller and paint-mixing scale: must have for Bodyshop on Wheels, optional in ARENA and NEXA.'],
-]
-
 const IDownload = ({ size = 15 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5M12 15V3" /></svg>)
@@ -91,14 +84,6 @@ function Upload({ typeName, fmtName, onPublished }: {
             <a className="btn btn-primary btn-ico" href={file('/api/v1/master/template.xlsx')}><IDownload /> Current lists (.xlsx)</a>
             <a className="btn btn-ico" href={file('/api/v1/master/template.xlsx?blank=true')}><IDownload /> Blank template</a>
           </div>
-          <div className="adm-samples-h">Sample equipment lists (dummy, for the demo)</div>
-          {SAMPLE_LISTS.map(([n, title, what]) => (
-            <a key={n} className="adm-demo" href={file(`/api/v1/master/sample/${n}.xlsx`)}>
-              <IDownload size={14} /><span><b>{n}. {title}</b><br />{what}</span>
-            </a>))}
-          <a className="adm-demo" href={file('/api/v1/master/demo-v2.xlsx')}>
-            <IDownload size={14} /><span><b>Prepared version 2</b><br />The live lists plus one new machine type that becomes mandatory for NEXA rural outlets.</span>
-          </a>
         </div>
         <div className={`adm-step ${stage === 2 ? 'on' : stage > 2 ? 'done' : ''}`}>
           <div className="adm-step-title"><span className="adm-step-n">2</span>Upload it</div>
@@ -226,8 +211,6 @@ export default function Masters({ tab: tabProp }: { tab: string }) {
   const fmts: Any[] = d.formats
   const liveTypes: Any[] = d.types.filter((t: Any) => !t.retired)
   const tasksOf = (tc: string) => d.tasks.filter((t: Any) => t.type_code === tc)
-  const mustCount = (tc: string) => fmts.filter((f) => rules[`${tc}|${f.code}`]?.rule === 'Mandatory').length
-  const optCount = (tc: string) => fmts.filter((f) => rules[`${tc}|${f.code}`]?.rule === 'Optional').length
   return (
     <div className="adm">
       <div className="adm-head">
@@ -254,7 +237,7 @@ export default function Masters({ tab: tabProp }: { tab: string }) {
 
         {tab === 'types' && (
           <div className="table-wrap adm-top"><table className="t adm-t">
-            <thead><tr><th>Machine type</th><th>Category</th><th>Kinds</th><th>How important</th><th>Calibration</th><th>IoT kit</th><th className="num">Tasks</th><th>Needed in</th></tr></thead>
+            <thead><tr><th>Machine type</th><th>Category</th><th>Kinds</th><th>How important</th><th>Calibration</th><th>IoT kit</th></tr></thead>
             <tbody>{d.types.map((t: Any) => (
               <tr key={t.type_code} className={t.retired ? 'row-muted' : ''}>
                 <td><span className="adm-name"><span className="eq-ico"><CatIcon id={t.icon} size={14} /></span><span><b>{t.name}</b><br /><Code c={t.type_code} />
@@ -263,8 +246,6 @@ export default function Masters({ tab: tabProp }: { tab: string }) {
                 <td>{t.default_importance === 'Very important' ? <span className="adm-chip imp">Very important</span> : <span className="adm-chip opt">Normal</span>}</td>
                 <td>{t.calibration_required ? <span className="adm-yes"><ICheck size={13} /> Needed</span> : <span className="adm-hint">No</span>}</td>
                 <td>{t.iot_kit_available ? <span className="adm-yes"><ICheck size={13} /> Available</span> : <span className="adm-hint">No</span>}</td>
-                <td className="num">{tasksOf(t.type_code).length}</td>
-                <td>{t.retired ? '—' : <a href="#/masters/matrix">Must in {mustCount(t.type_code)} · optional in {optCount(t.type_code)}</a>}</td>
               </tr>))}</tbody>
           </table></div>
         )}

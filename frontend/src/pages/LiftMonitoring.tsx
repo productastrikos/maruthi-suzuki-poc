@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { usePoll, type Any } from '../api'
-import { HealthRing, KpiCard } from '../components'
+import { HealthRing, KpiCard, MoreBtn } from '../components'
 import { dateIST, dateTimeIST, inr, num } from '../format'
 import { IActivity, IAlert, ICheckCircle, IClock, IGauge, IInfo, ILift, IShield, IWifi, IWrench, IXCircle, IZap } from '../icons'
 
@@ -144,6 +144,7 @@ function Workflows({ l, rules }: { l: Any; rules: Any }) {
 
 function LiftHealth({ l, data }: { l: Any; data: Any }) {
   const h = l.health
+  const [more, setMore] = useState(false)
   return (
     <div className={`card iot-lift ${l.status === 'down' ? 'is-down' : ''}`}>
       <div className="iot-lift-head">
@@ -164,6 +165,8 @@ function LiftHealth({ l, data }: { l: Any; data: Any }) {
           {l.summary.action && (l.summary.href ? <a href={l.summary.href}>{l.summary.action} →</a> : <span>{l.summary.action}</span>)}
         </div>)}
       <div className="iot-comps">{l.components.map((c: Any) => <Component key={c.key} c={c} />)}</div>
+      <div className="lift-more-bar"><MoreBtn open={more} onClick={() => setMore(!more)} label="Workflows, edge rules and alerts" /></div>
+      {more && <>
       <div className="mon-group-lbl">Actionable maintenance workflows</div>
       <Workflows l={l} rules={data.cloud_rules} />
       <div className="iot-foot">
@@ -185,12 +188,14 @@ function LiftHealth({ l, data }: { l: Any; data: Any }) {
           ) : <div className="card-sub">No active alerts</div>}
         </div>
       </div>
+      </>}
     </div>
   )
 }
 
 function DownExplained({ l }: { l: Any }) {
   const d = l.down
+  const [more, setMore] = useState(false)
   return (
     <div className="card" style={{ marginBottom: 14 }}>
       <div className="card-head">
@@ -198,9 +203,12 @@ function DownExplained({ l }: { l: Any }) {
           <div className="card-title">Why {l.id} is shown as down</div>
           <div className="card-sub">Newest first · {d.ticket.id} with {d.ticket.assignee ?? 'the workshop'}</div>
         </div>
-        <a className="btn btn-sm" style={{ whiteSpace: 'nowrap' }} href={`#/ticket/${d.ticket.id}`}>Open ticket</a>
+        <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
+          <MoreBtn open={more} onClick={() => setMore(!more)} label={`What we checked (${Math.min(d.evidence.length, 5)})`} />
+          <a className="btn btn-sm" style={{ whiteSpace: 'nowrap' }} href={`#/ticket/${d.ticket.id}`}>Open ticket</a>
+        </div>
       </div>
-      <div className="table-wrap">
+      {more && <div className="table-wrap">
         <table className="t">
           <thead><tr><th style={{ width: 28 }}></th><th>What we checked</th><th>Data</th><th>Source</th><th>When</th></tr></thead>
           <tbody>
@@ -215,7 +223,7 @@ function DownExplained({ l }: { l: Any }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -388,7 +396,7 @@ export default function LiftMonitoring() {
       <div className="page-head">
         <div>
           <h2>Two-post lift monitoring</h2>
-          <div className="sub">{lifts.map((l) => l.id).join(' and ')} · load &amp; safety nuts, drive motors, lead screws &amp; bearings, carriage synchronization, usage &amp; duty cycle</div>
+          <div className="sub">{lifts.map((l) => l.id).join(' and ')} · health of each lift. Click a part for the details.</div>
         </div>
         <div className="tabs" role="tablist">
           {([['health', 'Lift health'], ['trends', 'Trends'], ['sensors', 'Sensors & architecture']] as [Tab, string][]).map(([t, label]) => (

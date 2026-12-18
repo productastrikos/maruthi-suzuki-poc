@@ -68,8 +68,8 @@ const en = {
   'st.since': 'Not working since {time}',
 
   // ---- roles
-  'role.network_admin': 'Network Admin',
-  'role.ho_viewer': 'HO Viewer',
+  'role.network_admin': 'HO - Network Admin',
+  'role.ho_viewer': 'Executive View',
   'role.regional_viewer': 'Regional Viewer',
   'role.dealer_admin': 'Dealer Admin',
   'role.workshop_manager': 'Workshop Manager',

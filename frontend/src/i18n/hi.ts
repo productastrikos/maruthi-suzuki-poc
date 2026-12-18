@@ -67,8 +67,8 @@ const hi: Record<Key, string> = {
   'st.since': '{time} से बंद',
 
   // ---- roles
-  'role.network_admin': 'नेटवर्क एडमिन',
-  'role.ho_viewer': 'HO व्यूअर',
+  'role.network_admin': 'HO - नेटवर्क एडमिन',
+  'role.ho_viewer': 'एग्ज़िक्यूटिव व्यू',
   'role.regional_viewer': 'रीजनल व्यूअर',
   'role.dealer_admin': 'डीलर एडमिन',
   'role.workshop_manager': 'वर्कशॉप मैनेजर',

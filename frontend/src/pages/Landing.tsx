@@ -11,10 +11,11 @@ import { ILift } from '../icons'
 const TARGET = 90
 
 /** One big number, one line under it. */
-function BigKpi({ value, unit, label, k, tone }: { value: React.ReactNode; unit?: string; label: string; k?: Any; tone?: 'good' | 'warn' | 'bad' }) {
+function BigKpi({ value, unit, label, k, tone, extra }: { value: React.ReactNode; unit?: string; label: string; k?: Any; tone?: 'good' | 'warn' | 'bad'; extra?: React.ReactNode }) {
   return (
     <div className={`big-kpi ${tone ? `bk-${tone}` : ''}`}>
       <div className="bk-v">{value}{unit && <small>{unit}</small>}</div>
+      {extra && <div className="bk-x">{extra}</div>}
       <div className="bk-l">{label}</div>
       {k && <Trend k={k} />}
     </div>
@@ -71,13 +72,16 @@ export default function Landing() {
   const b = s?.benefits
   const n = s?.count ?? 0
   const benefit = useMemo(() => b ? {
-    cost: b.per_outlet_month.cost_saved_inr * n, days: b.per_outlet_month.man_days_saved * n, paper: b.per_outlet_month.a3_sheets_saved * n,
+    cost: b.per_outlet_month.cost_saved_inr * n, days: b.per_outlet_month.man_days_saved * n,
   } : null, [b, n])
   if (!s) return <div className="loading">Loading the network…</div>
   const k = s.kpis
   const openOutlet = (o: Any) => `#/outlet/${o.code}`
   const fmtName: Record<string, string> = Object.fromEntries(s.filters.formats.map((x: Any) => [x.code, x.name]))
   const pilot = s.pilot
+  const total = s.outlets.reduce((a: number, o: Any) => a + (o.machines ?? 0), 0)
+  // regional / dealer logins see only their outlets: zoom the map to them even with no filter set
+  const scoped = !!me && me.role !== 'network_admin' && me.role !== 'ho_viewer'
   return (
     <>
       <div className="page-head">
@@ -87,14 +91,6 @@ export default function Landing() {
       </div>
 
       {me?.role === 'dealer_admin' && <div style={{ marginBottom: 14 }}><EscalationsPanel compact /></div>}
-      <div className="big-kpis">
-        <BigKpi value={num(k.availability.value, 1)} unit="%" label="Machines working" k={k.availability} tone={k.availability.value >= 97 ? 'good' : 'warn'} />
-        <BigKpi value={k.on_time.value} unit="%" label="Maintenance on time (90 days)" k={k.on_time} tone={k.on_time.value >= TARGET ? 'good' : 'warn'} />
-        <BigKpi value={k.late.value} label="Late maintenance jobs" k={k.late} tone={k.late.value ? 'warn' : 'good'} />
-        <BigKpi value={k.not_working.value} label={`Machines not working · ${num(k.not_working.hours, 0)} h`} k={k.not_working} tone={k.not_working.value ? 'bad' : 'good'} />
-        <BigKpi value={k.coverage.value} unit="%" label="Covered by AMC / calibration" k={k.coverage} />
-      </div>
-
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="filters">
           <div className="field"><label>Outlet format</label><select value={f.format} onChange={(e) => set('format', e.target.value)}>
@@ -114,6 +110,15 @@ export default function Landing() {
           <button className="btn" style={{ alignSelf: 'end' }} onClick={() => { setF({ format: '', region: '', ro: '', dealer: '', band: '' }); setShop(''); setPicked(null) }}>Reset filters</button>
         </div>
       </div>
+      <div className="big-kpis">
+        <BigKpi value={num(k.availability.value, 1)} unit="%" label="Machines working" k={k.availability}
+          extra={`${num(Math.max(total - k.not_working.value, 0), 0)} of ${num(total, 0)} machines`} tone={k.availability.value >= 97 ? 'good' : 'warn'} />
+        <BigKpi value={k.on_time.value} unit="%" label="Maintenance on time (90 days)" k={k.on_time} tone={k.on_time.value >= TARGET ? 'good' : 'warn'} />
+        <BigKpi value={k.late.value} label="Late maintenance jobs" k={k.late} tone={k.late.value ? 'warn' : 'good'} />
+        <BigKpi value={k.not_working.value} label="Machines not working" k={k.not_working} tone={k.not_working.value ? 'bad' : 'good'} />
+        <BigKpi value={k.coverage.value} unit="%" label="Covered by AMC / calibration" k={k.coverage} />
+      </div>
+
 
       <div className="grid row-main">
         <div className="card">
@@ -123,7 +128,7 @@ export default function Landing() {
               <span><i style={{ background: '#e0453a' }} />&lt; 75%</span></div>
           </div>
           <IndiaMap outlets={s.outlets} onPick={setPicked} picked={picked} region={f.region} onRegion={(r) => set('region', r)}
-            focus={qs} focusOutlet={s.outlets.find((x: Any) => x.code === shop) ?? null} />
+            focus={qs || (scoped ? `scope:${s.outlets.length}` : '')} focusOutlet={s.outlets.find((x: Any) => x.code === shop) ?? null} />
           {picked && (
             <div className="outlet-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{picked.name}</b><button className="btn btn-sm" onClick={() => setPicked(null)}>✕</button></div>
@@ -180,14 +185,12 @@ export default function Landing() {
 
       {benefit && (
         <div className="card benefits" style={{ marginTop: 14 }}>
-          <div className="card-head"><div><div className="card-title">Benefits · for MSIL's DE scorecard</div><div className="card-sub">{b.note}</div></div>
-            <span className="badge b-amber" title={`Assumptions: ${b.basis.join('; ')}`} style={{ cursor: 'help' }}>ESTIMATE · hover for assumptions</span></div>
+          <div className="card-head"><div><div className="card-title">Benefits · for MSIL's DE scorecard</div></div>
+            <span className="badge b-amber" title={`Assumptions: ${b.basis.filter((x: string) => !/paper|sheet/i.test(x)).join('; ')}`} style={{ cursor: 'help' }}>ESTIMATE · hover for assumptions</span></div>
           <div className="benefit-row">
             <div><span className="benefit-v">{inr(benefit.cost)}</span><span className="benefit-l">cost saved per month</span></div>
             <div><span className="benefit-v">{num(benefit.days, 0)}</span><span className="benefit-l">man-days saved per month</span></div>
-            <div><span className="benefit-v">{num(benefit.paper, 0)}</span><span className="benefit-l">A3 paper sheets saved per month</span></div>
           </div>
-          <div className="foot-note"><span>{b.basis.join(' · ')} · for {n} outlets in the selection.</span></div>
         </div>)}
     </>
   )

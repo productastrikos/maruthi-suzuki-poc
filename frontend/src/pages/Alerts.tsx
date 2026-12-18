@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { getJSON, postJSON, usePoll, type Any } from '../api'
 import { can, useSession } from '../auth'
-import { KpiCard } from '../components'
+import { KpiCard, MoreBtn, useOpenRow } from '../components'
 import { RenewModal } from '../contracts'
 import { dateTimeIST, dateYIST } from '../format'
 import { notifyChanged } from '../flow'
@@ -57,13 +57,13 @@ export default function Alerts() {
   }
   const seen = async (r: Any) => { await postJSON(`/api/v1/reminders/${encodeURIComponent(r.id)}/seen`); refresh() }
   const mine = (r: Any) => r.owner?.user_id === me?.id
+  const [openRow, toggleRow] = useOpenRow()
   return (
     <>
       <div className="page-head">
         <div>
           <h2>Alerts &amp; Reminders</h2>
-          <div className="sub">Only for this outlet's users · every alert has an owner and moves Sent → Seen → Done · it is done only when the work is approved ·
-            {' '}<span className="badge b-slate" title="Alerts are shown in the app; email and WhatsApp delivery is proposed">IN-APP</span> email / WhatsApp: proposed</div>
+          <div className="sub">What needs doing at this outlet, and who owns it. Click "More" for the owner and next steps.</div>
         </div>
         {can(me, 'settings.write') && <a className="btn" href="#/settings">Trigger times</a>}
       </div>
@@ -99,26 +99,34 @@ export default function Alerts() {
                   <div className="li-ico" style={{ background: SEV_BG[r.severity] }}><ReminderIcon r={r} /></div>
                   <div className="li-main">
                     <div className="li-title"><a href={`#/machine/${r.asset_id}`}>{r.asset_name}</a> · {r.title}</div>
-                    <div className="li-detail">{r.detail}</div>
-                    <div className="alert-owner">
-                      <span><b>Owner:</b> {r.owner?.role_label} {r.owner?.name}</span>
-                      <State s={r.state} />
-                      <span className={r.escalated ? 'tone-bad' : 'card-sub'}>{r.escalated ? '⚠ Escalated · ' : ''}{r.next_step}</span>
-                    </div>
                     <div className="li-meta">
                       <span className={`badge ${tagCls}`}>{tagTxt}</span>
-                      {last && <span className="card-sub" title={r.sent.map((s: Any) => `${s.stage}: ${dateTimeIST(s.ts)} → ${s.to}`).join('\n')}>{last.stage} {dateTimeIST(last.ts)}</span>}
+                      <State s={r.state} />
+                      {r.escalated && <span className="tone-bad" style={{ fontWeight: 600 }}>⚠ Escalated</span>}
+                      {r.action?.type === 'complete' && r.state !== 'Waiting for approval' &&
+                        <button className="btn btn-sm btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Work done</button>}
+                      {r.action?.type === 'renew' && can(me, 'vendors.write') && <button className="btn btn-sm btn-primary" onClick={() => setRenew(r.action.contract)}>Renew contract</button>}
+                      {r.action?.type === 'ticket' && r.state !== 'Waiting for approval' &&
+                        <button className="btn btn-sm btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Repair done</button>}
+                      {(r.action?.type === 'approve' || r.state === 'Waiting for approval') && can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href="#/approvals">Open approvals</a>}
                       {r.state === 'Sent' && (mine(r) || can(me, 'work.approve')) && r.kind !== 'approval' &&
                         <button className="btn btn-sm" onClick={() => seen(r)}>👍 OK, I will do it</button>}
-                      {r.action?.type === 'complete' && r.state !== 'Waiting for approval' && <>
-                        <button className="btn btn-sm btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Work done</button>
-                        {can(me, 'plan.change') && <button className="btn btn-sm" onClick={() => withPlan(r, (p) => setRescheduling(p))}>Change date</button>}</>}
-                      {r.action?.type === 'renew' && can(me, 'vendors.write') && <button className="btn btn-sm btn-primary" onClick={() => setRenew(r.action.contract)}>Renew contract</button>}
-                      {r.action?.type === 'ticket' && r.state !== 'Waiting for approval' && <>
-                        <button className="btn btn-sm btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Repair done</button>
-                        <a className="btn btn-sm" href={`#/ticket/${r.action.ticket_id}`}>Open ticket</a></>}
-                      {(r.action?.type === 'approve' || r.state === 'Waiting for approval') && can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href="#/approvals">Open approvals</a>}
+                      <MoreBtn open={openRow === r.id} onClick={() => toggleRow(r.id)} />
                     </div>
+                    {openRow === r.id && (
+                      <div className="alert-more">
+                        {r.detail && <div className="li-detail">{r.detail}</div>}
+                        <div className="alert-owner">
+                          <span><b>Owner:</b> {r.owner?.role_label} {r.owner?.name}</span>
+                          <span className={r.escalated ? 'tone-bad' : 'card-sub'}>{r.next_step}</span>
+                        </div>
+                        {last && <div className="card-sub" title={r.sent.map((s: Any) => `${s.stage}: ${dateTimeIST(s.ts)} → ${s.to}`).join('\n')}>{last.stage} {dateTimeIST(last.ts)}</div>}
+                        <div className="row-actions">
+                          {r.action?.type === 'complete' && r.state !== 'Waiting for approval' && can(me, 'plan.change') &&
+                            <button className="btn btn-sm" onClick={() => withPlan(r, (p) => setRescheduling(p))}>Change date</button>}
+                          {r.action?.type === 'ticket' && <a className="btn btn-sm" href={`#/ticket/${r.action.ticket_id}`}>Open ticket</a>}
+                        </div>
+                      </div>)}
                   </div>
                   <div className="li-time">{['due', 'late', 'renewal', 'warranty'].includes(r.kind) ? <>due<br />{dateYIST(r.due)}</> : dateYIST(r.due)}</div>
                 </div>
