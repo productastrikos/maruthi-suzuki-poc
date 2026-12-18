@@ -104,3 +104,35 @@ def mm_to_ma(mm: float) -> float:
 
 def pt100_ohm(temp_c: float) -> float:
     return 100.0 * (1 + 3.9083e-3 * temp_c - 5.775e-7 * temp_c * temp_c)
+
+
+# ---------------------------------------------------------------- lead screws, nuts, motors (SME sensor kit)
+# Lead screws dry out between greasings: friction raises the motor current (10-15% creep before failure), the
+# high-frequency vibration band and the friction noise spikes. Greasing resets it.
+LUBE_DRY_DAYS = 42.0         # days of normal use until the screws are fully dry
+VIB_RMS_G = 0.085            # vibration RMS on the bearing housing while moving, well greased
+VIB_HF_G = 0.018             # high-frequency band 2-10 kHz, well greased
+NOISE_DB = 61.0              # acoustic level near the screws while moving
+AMBIENT_C = 31.0             # workshop temperature at the motor casing
+SYNC_IDLE_MM = 0.8           # carriage differential at rest (controller re-levels)
+
+
+def dryness(days_since_grease: float) -> float:
+    return min(1.0, max(0.0, days_since_grease / LUBE_DRY_DAYS)) ** 1.3
+
+
+def screw_current_factor(dry: float) -> float:
+    return 1.0 + 0.15 * dry                     # fully dry screws: +15% motor current on the same load
+
+
+def hf_factor(dry: float) -> float:
+    return 1.0 + 1.1 * dry ** 1.4
+
+
+def noise_peak_p(dry: float) -> float:
+    """Chance of a friction noise spike in any second the motor runs."""
+    return 0.01 + 0.10 * dry * dry
+
+
+def nut_gap_at(gap_now: float, wear_per_day: float, days_before_now: float) -> float:
+    return gap_now + wear_per_day * max(0.0, days_before_now)

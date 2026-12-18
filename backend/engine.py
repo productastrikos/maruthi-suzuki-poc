@@ -4,15 +4,14 @@ import time
 from collections import deque
 
 from shared import physics
-from shared.registry import LIFT_BY_ID, LIFT_IDS, NOT_COMMISSIONED, SENSOR_TYPES
+from shared.registry import CLOUD_RULES, EDGE_RULES, LIFT_BY_ID, LIFT_IDS, NOT_COMMISSIONED, SENSOR_TYPES
 
 from .db import Database
 
 FULL_STROKE = physics.FULL_STROKE_MM
 
 MOTOR_ON_A = 1.0
-SESSION_START_MM = 60
-SESSION_END_MM = 25
+LOWER_CURRENT_RATIO = 0.75   # a motor run after the hold drawing less than this share of the raise current = lowering
 LOCK_GRACE_S = 60
 DELAYED_AFTER_S = 15
 OFFLINE_AFTER_S = 90
@@ -21,6 +20,21 @@ UNDER_VOLTAGE_V = 207.0
 IMBALANCE_PCT = 4.0
 
 ACTIVE = ("open", "acknowledged")
+LATCH_CONFIRM_S = 45         # both safety latches must be confirmed this soon after the carriage comes to rest
+# critical alerts that open a breakdown ticket on their own (REQ035); a lift that already has one gets the alert linked
+AUTO_TICKET = {"NUT_SETTLED": "Mechanical", "SYNC_STOP": "Mechanical", "JAM_STOP": "Mechanical",
+               "MOTOR_OVERHEAT": "Electrical", "PHASE_FAULT": "Power supply"}
+
+
+def _startup_s(burst, median):
+    """Seconds the start-up (inrush) current stays above 1.3x the running current (1 s samples)."""
+    n = 0
+    for i in burst:
+        if i > 1.3 * median:
+            n += 1
+        else:
+            break
+    return float(max(1, n))
 
 
 class LiftLive:
@@ -33,8 +47,6 @@ class LiftLive:
         self.hz = None
         self.kwh = None
         self.pressure = None
-        self.h_left = 0.0
-        self.h_right = 0.0
         self.oil_level_ok = True
         self.oil_temp = None
         self.oil_probe_fault = None
@@ -47,21 +59,23 @@ class LiftLive:
         self.last_packet = None
         self.motor_on = False
         self.motion = "idle"         # idle | raising | lowering | holding
-        self.prev_h = None
-        self.prev_h_ts = None
         self.session = None
         self.held_unlocked_since = None
         self.voltage_bad_count = 0
         self.voltage_ok_count = 0
-        self.height_fault = None     # "left" / "right" when a column sensor is out of range
         self.one_lock_since = None   # load on locks but only one lock switch detected
         self.lock_suspect = None
         self.clock_skew_s = 0.0
         self.samples = deque(maxlen=2400)
-
-    @property
-    def height(self):
-        return max(self.h_left or 0.0, self.h_right or 0.0)
+        # SME sensor kit
+        self.nut_gap = {"l": None, "r": None, "loaded": False, "height_mm": None}
+        self.motor_temp = {"l": None, "r": None}
+        self.vib = {"rms_l": None, "rms_r": None, "hf_l": None, "hf_r": None, "noise_db": None, "moving": False}
+        self.vib_moving = {}          # the last reading taken while the motors ran (what the friction rule looks at)
+        self.height = {"l": None, "r": None, "diff": None}
+        self.at_home = True
+        self.cycle_count = None
+        self.edge_events = deque(maxlen=30)
 
 
 class Engine:
@@ -71,6 +85,7 @@ class Engine:
         self.active_alerts = {}      # (lift_id, type) -> alert id
         self.baselines = {}
         self.recent = {lid: deque(maxlen=12) for lid in LIFT_IDS}
+        self.on_critical = None      # set by the app: opens (or links) a breakdown ticket for a critical alert
         self.load_state()
 
     # ------------------------------------------------------------------ setup
@@ -82,7 +97,7 @@ class Engine:
                 self.lifts[a["lift_id"]].lock_suspect = "left" if a["title"].lower().startswith("left") else "right"
         self.baselines = self.db.get_meta("baselines", {}) or {}
         for lid in LIFT_IDS:
-            rows = self.db.q("SELECT full_rise_s, column_gap_mm, energy_kwh FROM sessions WHERE lift_id=? "
+            rows = self.db.q("SELECT full_rise_s, column_gap_mm, energy_kwh, startup_s FROM sessions WHERE lift_id=? "
                              "ORDER BY start_ts DESC LIMIT 12", (lid,))
             self.recent[lid] = deque(reversed(rows), maxlen=12)
         # gateways that stopped reporting before this service started keep their last-known state
@@ -95,13 +110,18 @@ class Engine:
                 L.gateway = info.get("gateway", {})
 
     # ------------------------------------------------------------------ alerts
-    def raise_alert(self, lift_id, type_, severity, title, detail, ts, source="IoT rule"):
+    def raise_alert(self, lift_id, type_, severity, title, detail, ts, source="Lift check"):
         key = (lift_id, type_)
         if key in self.active_alerts:
             return None
         aid = self.db.x("INSERT INTO alerts(lift_id, ts, severity, type, source, title, detail, status) "
                         "VALUES(?,?,?,?,?,?,?, 'open')", (lift_id, ts, severity, type_, source, title, detail))
         self.active_alerts[key] = aid
+        if severity == "critical" and type_ in AUTO_TICKET and self.on_critical:
+            try:
+                self.on_critical(lift_id, aid, type_, AUTO_TICKET[type_], title, detail, ts)
+            except Exception as exc:          # a ticket problem must never stop the ingest
+                print("auto-ticket failed:", exc, flush=True)
         return aid
 
     def resolve_alert(self, lift_id, type_, ts):
@@ -130,24 +150,42 @@ class Engine:
         was_on = L.motor_on
         L.motor_on = L.i_avg > MOTOR_ON_A
         S = L.session
+        if L.motor_on and S is None:                       # motor starts with no cycle open: a vehicle is being raised
+            S = L.session = {"start": ts, "kwh0": L.kwh, "peak_i": L.i_avg, "raise_p": [], "motor_s_acc": 0.0,
+                             "lock_engaged": False, "_motor_on_ts": ts, "burst_i": [], "raise_i": None, "raise_s": None,
+                             "vib_rms": [], "vib_hf": [], "noise_peaks": 0, "sync_max": 0.0, "temp_max": None, "speeds": [],
+                             "loaded_s": 0.0, "unloaded_s": 0.0, "latch_checks": 0, "latch_ok": 0, "latch_pending": None,
+                             "startup_s": None, "_prev_h": None}
         if S is not None:
             S["peak_i"] = max(S["peak_i"], L.i_avg)
-            if L.motor_on and not was_on:
-                S["_motor_on_ts"] = ts
-            if not L.motor_on and was_on:
-                if S.get("_motor_on_ts"):
-                    S["motor_s_acc"] += ts - S["_motor_on_ts"]
+            if L.motor_on:
+                if not was_on and S.get("_motor_on_ts") is None:
+                    S["_motor_on_ts"], S["burst_i"] = ts, []
+                S["burst_i"].append(L.i_avg)
+                lowering = S["raise_i"] is not None and statistics.median(S["burst_i"]) < LOWER_CURRENT_RATIO * S["raise_i"]
+                L.motion = "lowering" if lowering else "raising"
+            elif was_on:                                     # a motor run just ended
+                run_s = 0.0
+                if S.get("_motor_on_ts") is not None:
+                    run_s = ts - S["_motor_on_ts"]
+                    S["motor_s_acc"] += run_s
                     S["_motor_on_ts"] = None
-                fr = S.get("_first_raise")
-                if fr and not S.get("raise_s") and fr.get("t1"):
-                    dt = fr["t1"] - fr["t0"]
-                    dh = fr["h1"] - fr["h0"]
-                    if dt > 3 and dh > 150:
-                        S["raise_s"] = dt
-                        S["speed"] = dh / dt
+                med = statistics.median(S["burst_i"]) if S["burst_i"] else 0.0
+                if S["raise_i"] is None:                     # first run = the raise
+                    S["raise_i"], S["raise_s"] = med, ts - S["start"]
+                    S["startup_s"] = _startup_s(S["burst_i"], med)
+                    S["loaded_s"] += run_s
+                    self._rest(L, S, ts)
+                    L.motion = "holding"
+                elif med < LOWER_CURRENT_RATIO * S["raise_i"]:   # lower-current run after the hold = lowering: cycle done
+                    S["unloaded_s"] += run_s
+                    self._close_session(L, ts)
+                else:                                        # re-adjustment while the vehicle is up
+                    S["loaded_s"] += run_s
+                    self._rest(L, S, ts)
+                    L.motion = "holding"
         self._voltage_rules(L, ts)
         L.samples.append({"ts": ts, "i": round(L.i_avg, 2), "kw": round(L.kw, 3),
-                          "h": round(L.height), "hl": round(L.h_left), "hr": round(L.h_right),
                           "p": round(L.pressure, 1) if L.pressure is not None else None,
                           "vr": L.v["r"], "vy": L.v["y"], "vb": L.v["b"]})
 
@@ -157,56 +195,6 @@ class Engine:
         L.pressure = r["bar"]
         if L.session is not None and L.motor_on and L.motion == "raising":
             L.session["raise_p"].append(r["bar"])
-        self._lock_rule(L, ts)
-
-    def on_height(self, lift_id, ts, r):
-        L = self.lifts[lift_id]
-        self._touch(L, "column_height", ts)
-        left, right = r.get("left_mm"), r.get("right_mm")
-        fault = "left" if left is None else "right" if right is None else None
-        if fault and fault != L.height_fault:
-            ma = r.get(f"{fault}_ma")
-            ma_txt = f"Loop current {ma:.1f} mA (below 3.8 mA)" if ma is not None else "No loop current"
-            self.raise_alert(lift_id, "HEIGHT_SENSOR_FAULT", "info", f"{fault.capitalize()} column height sensor fault",
-                             f"{ma_txt} – sensor or cable fault. Cycle detection continues on the "
-                             f"{'right' if fault == 'left' else 'left'} column; column-gap check suspended.", ts, source="Device health")
-        elif not fault and L.height_fault:
-            self.resolve_alert(lift_id, "HEIGHT_SENSOR_FAULT", ts)
-        L.height_fault = fault
-        L.h_left = left if left is not None else right
-        L.h_right = right if right is not None else left
-        h = L.height
-        if L.prev_h is not None and L.prev_h_ts is not None and ts > L.prev_h_ts:
-            rate = (h - L.prev_h) / (ts - L.prev_h_ts)
-            if rate > 8 and L.motor_on:
-                L.motion = "raising"
-            elif rate < -8:
-                L.motion = "lowering"
-            elif h > SESSION_START_MM:
-                L.motion = "holding"
-            else:
-                L.motion = "idle"
-        L.prev_h, L.prev_h_ts = h, ts
-
-        if L.session is None and h > SESSION_START_MM:
-            L.session = {"start": ts, "kwh0": L.kwh, "max_h": h, "gap": 0.0, "peak_i": L.i_avg,
-                         "raise_p": [], "motor_s_acc": 0.0, "lock_engaged": False,
-                         "_motor_on_ts": ts if L.motor_on else None,
-                         "_first_raise": {"t0": ts, "h0": h} if L.motor_on else None}
-        S = L.session
-        if S is not None:
-            S["max_h"] = max(S["max_h"], h)
-            if h > 200 and not L.height_fault:
-                S["gap"] = max(S["gap"], abs(L.h_left - L.h_right))
-            elif L.height_fault:
-                S["gap_invalid"] = True
-            if L.motor_on and S.get("_first_raise") is None and not S.get("raise_s"):
-                S["_first_raise"] = {"t0": ts, "h0": h}
-            fr = S.get("_first_raise")
-            if fr and L.motor_on and not S.get("raise_s") and h > fr.get("h1", -1):
-                fr["t1"], fr["h1"] = ts, h
-            if h < SESSION_END_MM:
-                self._close_session(L, ts)
         self._lock_rule(L, ts)
 
     def on_oil(self, lift_id, ts, r):
@@ -237,6 +225,7 @@ class Engine:
         L.lock_left, L.lock_right = r["left_locked"], r["right_locked"]
         if L.session is not None and L.lock_left and L.lock_right:
             L.session["lock_engaged"] = True
+        self._latch_check(L, ts)
         self._lock_rule(L, ts)
 
     def on_phase(self, lift_id, ts, r):
@@ -263,6 +252,124 @@ class Engine:
                      "modbus_errors": hb["modbus_errors"], "cpu_temp_c": hb["cpu_temp_c"], "ts": ts,
                      "ntp_synced": hb.get("ntp_synced", True), "pkts_sent_24h": hb.get("pkts_sent_24h"),
                      "pkts_lost_24h": hb.get("pkts_lost_24h")}
+
+    # ------------------------------------------------------------------ SME sensor kit
+    def on_nut_gap(self, lift_id, ts, r):
+        L = self.lifts[lift_id]
+        self._touch(L, "nut_gap", ts)
+        L.nut_gap = {"l": r["gap_l_mm"], "r": r["gap_r_mm"], "loaded": r.get("loaded", False), "height_mm": r.get("height_mm")}
+        if L.session is not None:
+            L.session["gap_l"], L.session["gap_r"] = r["gap_l_mm"], r["gap_r_mm"]
+        g = min(r["gap_l_mm"], r["gap_r_mm"])
+        side = "Left" if r["gap_l_mm"] <= r["gap_r_mm"] else "Right"
+        if g <= CLOUD_RULES["nut_gap_stop_mm"]:
+            self.raise_alert(lift_id, "NUT_SETTLED", "critical", f"{side} load nut has settled on the safety nut ({g:.1f} mm)",
+                             f"Gap between load nut and safety nut {g:.1f} mm (stop limit {CLOUD_RULES['nut_gap_stop_mm']} mm). The load is on the "
+                             "safety nut: stop using the lift and replace the load nut.", ts)
+        elif g <= CLOUD_RULES["nut_gap_replace_mm"]:
+            self.raise_alert(lift_id, "NUT_WORN", "warning", f"{side} load nut worn: gap {g:.1f} mm",
+                             f"Load-nut to safety-nut gap {g:.1f} mm (new nut {CLOUD_RULES['nut_gap_new_mm']} mm, replace below "
+                             f"{CLOUD_RULES['nut_gap_replace_mm']} mm). Plan a load-nut replacement.", ts)
+        if g > CLOUD_RULES["nut_gap_replace_mm"] + 0.2:
+            self.resolve_alert(lift_id, "NUT_WORN", ts)
+        if g > CLOUD_RULES["nut_gap_stop_mm"] + 0.2:
+            self.resolve_alert(lift_id, "NUT_SETTLED", ts)
+
+    def on_motor_temp(self, lift_id, ts, r):
+        L = self.lifts[lift_id]
+        self._touch(L, "motor_temp", ts)
+        L.motor_temp = {"l": r["temp_l_c"], "r": r["temp_r_c"]}
+        t = max(r["temp_l_c"], r["temp_r_c"])
+        side = "Left" if r["temp_l_c"] >= r["temp_r_c"] else "Right"
+        if L.session is not None:
+            L.session["temp_max"] = max(L.session["temp_max"] or 0, t)
+        if t >= CLOUD_RULES["motor_temp_stop_c"]:
+            self.raise_alert(lift_id, "MOTOR_OVERHEAT", "critical", f"{side} drive motor overheating ({t:.0f} °C)",
+                             f"Motor casing {t:.0f} °C (stop limit {CLOUD_RULES['motor_temp_stop_c']:.0f} °C). Winding overheating or overload: "
+                             "let it cool and check current draw and the supply phases.", ts)
+        elif t >= CLOUD_RULES["motor_temp_warn_c"]:
+            self.raise_alert(lift_id, "MOTOR_HOT", "warning", f"{side} drive motor running hot ({t:.0f} °C)",
+                             f"Motor casing {t:.0f} °C (warning at {CLOUD_RULES['motor_temp_warn_c']:.0f} °C). Check duty cycle and current draw.", ts)
+        if t < CLOUD_RULES["motor_temp_warn_c"] - 5:
+            self.resolve_alert(lift_id, "MOTOR_HOT", ts)
+        if t < CLOUD_RULES["motor_temp_stop_c"] - 10:
+            self.resolve_alert(lift_id, "MOTOR_OVERHEAT", ts)
+
+    def on_vibration(self, lift_id, ts, r):
+        L = self.lifts[lift_id]
+        self._touch(L, "vibration", ts)
+        L.vib = {"rms_l": r["rms_l_g"], "rms_r": r["rms_r_g"], "hf_l": r["hf_l_g"], "hf_r": r["hf_r_g"], "noise_db": r["noise_db"],
+                 "moving": r.get("motor_on", True)}
+        S = L.session
+        if r.get("motor_on", True):
+            L.vib_moving = {**L.vib, "ts": ts}
+        if S is not None and r.get("motor_on", True):
+            S["vib_rms"].append(max(r["rms_l_g"], r["rms_r_g"]))
+            S["vib_hf"].append(max(r["hf_l_g"], r["hf_r_g"]))
+            S["noise_peaks"] += 1 if r.get("noise_peak") else 0
+
+    def on_carriage_height(self, lift_id, ts, r):
+        L = self.lifts[lift_id]
+        self._touch(L, "carriage_height", ts)
+        L.height = {"l": r["height_l_mm"], "r": r["height_r_mm"], "diff": r["diff_mm"]}
+        S = L.session
+        h = (r["height_l_mm"] + r["height_r_mm"]) / 2
+        if S is not None:
+            S["sync_max"] = max(S["sync_max"], abs(r["diff_mm"]))
+            prev = S.get("_prev_h")
+            if prev and L.motor_on and L.motion == "raising" and 0 < ts - prev[0] <= 3 and h > prev[1] + 5:
+                S["speeds"].append((h - prev[1]) / (ts - prev[0]))
+            S["_prev_h"] = (ts, h)
+        if abs(r["diff_mm"]) >= EDGE_RULES["sync_buzzer_mm"]:
+            self.raise_alert(lift_id, "SYNC_DRIFT", "warning", f"Carriages out of step by {abs(r['diff_mm']):.0f} mm",
+                             f"Left {r['height_l_mm']:.0f} mm, right {r['height_r_mm']:.0f} mm (buzzer at {EDGE_RULES['sync_buzzer_mm']:.0f} mm, "
+                             f"relay cut-off at {EDGE_RULES['sync_stop_mm']:.0f} mm). Check chain / cable stretch or electronic drift.", ts)
+
+    def on_reed(self, lift_id, ts, r):
+        L = self.lifts[lift_id]
+        self._touch(L, "reed_switch", ts)
+        L.at_home, L.cycle_count = r["at_home"], r["cycle_count"]
+
+    def on_edge_event(self, lift_id, ts, e):
+        L = self.lifts[lift_id]
+        L.edge_events.appendleft({"ts": ts, "rule": e["rule"], "action": e["action"], "value": e["value"], "limit": e["limit"],
+                                  "detail": e.get("detail")})
+        self.db.x("INSERT INTO lift_events(lift_id, ts, kind, rule, value, limit_value, detail) VALUES(?,?,?,?,?,?,?)",
+                  (lift_id, ts, e["action"], e["rule"], e["value"], e["limit"], e.get("detail")))
+        if e["rule"] == "SYNC_BUZZER":
+            self.raise_alert(lift_id, "SYNC_DRIFT", "warning", f"Buzzer: carriages out of step by {e['value']:.0f} mm",
+                             f"Buzzer at {e['value']:.0f} mm (limit {e['limit']:.0f} mm). Check chain / cable stretch or electronic drift.",
+                             ts, source="Edge rule")
+        elif e["rule"] == "SYNC_STOP":
+            self.raise_alert(lift_id, "SYNC_STOP", "critical", f"Relay cut-off: carriages out of step by {e['value']:.0f} mm",
+                             f"Carriage height synchronisation drifted to {e['value']:.0f} mm (limit {e['limit']:.0f} mm): relay cut-off. "
+                             "Do not use the lift until the carriages are re-synchronised.", ts, source="Edge rule")
+        elif e["rule"] == "JAM_STOP":
+            self.raise_alert(lift_id, "JAM_STOP", "critical", f"Relay cut-off: current spike {e['value']:.1f} A (mechanical jam)",
+                             f"Running current {e['value']:.1f} A against {e['limit']:.1f} A: a current spike indicates a mechanical jam. "
+                             "Check the lead screws, nuts and carriage slides before using the lift again.", ts, source="Edge rule")
+
+    def _rest(self, L, S, ts):
+        """The carriage has come to rest at a working height: the safety latches must now be confirmed (limit switches)."""
+        S["latch_checks"] += 1
+        S["latch_pending"] = ts
+        self._latch_check(L, ts)
+
+    def _latch_check(self, L, ts):
+        S = L.session
+        if S is None or S.get("latch_pending") is None:
+            return
+        if L.lock_left and L.lock_right:
+            S["latch_ok"] += 1
+            S["latch_pending"] = None
+            self.resolve_alert(L.lift_id, "LATCH_MISMATCH", ts)
+        elif ts - S["latch_pending"] > LATCH_CONFIRM_S:
+            S["latch_pending"] = None
+            if L.lock_left != L.lock_right:
+                side = "Right" if L.lock_left else "Left"
+                self.raise_alert(L.lift_id, "LATCH_MISMATCH", "warning", f"{side} safety latch not confirmed at resting height",
+                                 f"Only the {'left' if L.lock_left else 'right'} latch limit switch closed. Check the {side.lower()} latch "
+                                 "pawl and its limit switch before working under the vehicle.", ts, source="Safety rule")
 
     # ------------------------------------------------------------------ rules
     def _voltage_rules(self, L: LiftLive, ts):
@@ -292,43 +399,21 @@ class Engine:
             self.resolve_alert(L.lift_id, "PHASE_IMBALANCE", ts)
 
     def _lock_rule(self, L: LiftLive, ts):
-        unlocked_hold = (L.session is not None and L.height > 300 and not L.motor_on
-                         and not (L.lock_left and L.lock_right)
-                         and (L.pressure or 0) > 20 and L.motion != "lowering")
+        held = L.session is not None and L.session.get("raise_i") is not None and not L.motor_on
+        if held and L.lock_left and L.lock_right:
+            L.session["lock_engaged"] = True
+        unlocked_hold = held and not (L.lock_left or L.lock_right)
         if unlocked_hold:
             if L.held_unlocked_since is None:
                 L.held_unlocked_since = ts
             elif ts - L.held_unlocked_since >= LOCK_GRACE_S:
                 self.raise_alert(L.lift_id, "LOCK_NOT_ENGAGED", "critical", "Vehicle held without mechanical lock",
-                                 f"Lift at {L.height:.0f} mm on hydraulic pressure only ({L.pressure:.0f} bar); "
-                                 f"arm locks L={'ON' if L.lock_left else 'OFF'} R={'ON' if L.lock_right else 'OFF'}. "
-                                 "Technician must lower onto locks before working under the vehicle.", ts, source="Safety rule")
+                                 f"Vehicle raised but arm locks L={'ON' if L.lock_left else 'OFF'} R={'ON' if L.lock_right else 'OFF'}. "
+                                 "Technician must engage the locks before working under the vehicle.", ts, source="Safety rule")
         else:
             L.held_unlocked_since = None
             if (L.lift_id, "LOCK_NOT_ENGAGED") in self.active_alerts:
                 self.resolve_alert(L.lift_id, "LOCK_NOT_ENGAGED", ts)
-        # lock switch plausibility: pressure says the load sits on the locks, but one switch disagrees
-        on_locks = (L.session is not None and L.height > 300 and not L.motor_on and L.motion != "lowering"
-                    and L.pressure is not None and L.pressure < 15)
-        if on_locks:
-            L.session["lock_engaged"] = True
-        if on_locks and L.lock_left != L.lock_right:
-            if L.one_lock_since is None:
-                L.one_lock_since = ts
-            elif ts - L.one_lock_since > 120:
-                side = "right" if L.lock_left else "left"
-                L.lock_suspect = side
-                self.raise_alert(L.lift_id, "LOCK_SENSOR_SUSPECT", "info", f"{side.capitalize()} arm-lock switch not detecting lock",
-                                 f"Cylinder pressure ({L.pressure:.0f} bar) shows the load resting on the locks, but the {side} "
-                                 "proximity switch reads OFF. Check switch alignment (8 mm sensing gap). Safety rule uses pressure meanwhile.",
-                                 ts, source="Device health")
-        elif on_locks and L.lock_left and L.lock_right:
-            L.one_lock_since = None
-            if L.lock_suspect:
-                L.lock_suspect = None
-                self.resolve_alert(L.lift_id, "LOCK_SENSOR_SUSPECT", ts)
-        elif not on_locks:
-            L.one_lock_since = None
 
     def _close_session(self, L: LiftLive, ts):
         S = L.session
@@ -337,39 +422,50 @@ class Engine:
         if ts - S["start"] < 60:
             return
         energy = (L.kwh - S["kwh0"]) if (L.kwh is not None and S["kwh0"] is not None) else None
-        speed = S.get("speed")
-        full_rise = FULL_STROKE / speed if speed else None
+        speed = full_rise = None                            # no height measurement: rise speed is not known
         rp = statistics.median(S["raise_p"]) if S["raise_p"] else None
         est_load = physics.load_from_pressure(rp) if rp else None
         motor_s = S["motor_s_acc"] + ((ts - S["_motor_on_ts"]) if S.get("_motor_on_ts") else 0.0)
-        row = (L.lift_id, S["start"], ts, S.get("raise_s"), speed, full_rise, S["max_h"],
+        if S["speeds"]:                                     # carriage height (laser ToF) gives the rise speed again
+            speed = statistics.median(S["speeds"])
+            full_rise = FULL_STROKE / speed if speed > 0 else None
+        vr = S["vib_rms"]
+        vh = S["vib_hf"]
+        row = (L.lift_id, S["start"], ts, S.get("raise_s"), speed, full_rise, None,
                motor_s, energy, S["peak_i"], rp, est_load,
-               1 if S["lock_engaged"] else 0, None if S.get("gap_invalid") else S["gap"])
+               1 if S["lock_engaged"] else 0, None,
+               S["raise_i"], S.get("startup_s"), statistics.mean(vr) if vr else None, statistics.mean(vh) if vh else None,
+               S["noise_peaks"], S["sync_max"] or None, S["temp_max"], S.get("gap_l"), S.get("gap_r"),
+               S["loaded_s"], S["unloaded_s"], S["latch_checks"], S["latch_ok"])
         self.db.x("INSERT INTO sessions(lift_id, start_ts, end_ts, raise_s, rise_speed_mms, full_rise_s, max_height_mm, "
-                  "motor_run_s, energy_kwh, peak_current_a, raise_pressure_bar, est_load_kg, lock_engaged, column_gap_mm) "
-                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
-        self.recent[L.lift_id].append({"full_rise_s": full_rise, "column_gap_mm": None if S.get("gap_invalid") else S["gap"],
-                                       "energy_kwh": energy})
+                  "motor_run_s, energy_kwh, peak_current_a, raise_pressure_bar, est_load_kg, lock_engaged, column_gap_mm, "
+                  "raise_current_a, startup_s, vib_rms_g, vib_hf_g, noise_peaks, sync_max_mm, motor_temp_max_c, nut_gap_l_mm, "
+                  "nut_gap_r_mm, loaded_s, unloaded_s, latch_checks, latch_ok) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
+        self.recent[L.lift_id].append({"full_rise_s": full_rise, "column_gap_mm": None, "energy_kwh": energy,
+                                       "startup_s": S.get("startup_s")})
+        if S["sync_max"] < EDGE_RULES["sync_buzzer_mm"] - 5:
+            self.resolve_alert(L.lift_id, "SYNC_DRIFT", ts)
         self._post_session_rules(L.lift_id, ts)
 
     def _post_session_rules(self, lift_id, ts):
+        """Chain / belt tension: carriage travel time (laser ToF) and how long the start-up current takes to settle,
+        against the lift's own baseline. More lag = a stretched drive belt or synchronising chain."""
         b = self.baselines.get(lift_id)
         if not b:
             return
-        rec = list(self.recent[lift_id])[-5:]
+        rec = list(self.recent[lift_id])[-8:]
         rises = [r["full_rise_s"] for r in rec if r.get("full_rise_s")]
-        gaps = [r["column_gap_mm"] for r in rec if r.get("column_gap_mm") is not None]
-        if len(rises) >= 3:
-            med = statistics.median(rises)
-            if med > b["full_rise_s"] * 1.2:
-                self.raise_alert(lift_id, "SLOW_RISE", "warning",
-                                 f"Rise time up {((med / b['full_rise_s']) - 1) * 100:.0f}% vs baseline",
-                                 f"Full-stroke rise {med:.1f} s against {b['full_rise_s']:.1f} s baseline. "
-                                 "Typical of pump wear or internal seal bypass.", ts, source="AI baseline")
-        if len(gaps) >= 3 and sum(1 for g in gaps if g > 25) >= 3:
-            self.raise_alert(lift_id, "UNEVEN_RISE", "warning", f"Columns rising unevenly ({max(gaps):.0f} mm gap)",
-                             f"Left/right carriage height gap above 25 mm in {sum(1 for g in gaps if g > 25)} of last {len(gaps)} lifts "
-                             f"(baseline {b['column_gap_mm']:.0f} mm).", ts, source="AI baseline")
+        starts = [r["startup_s"] for r in rec if r.get("startup_s")]
+        lag = (statistics.median(rises) / b["full_rise_s"] - 1) * 100 if len(rises) >= 4 and b.get("full_rise_s") else 0.0
+        slow_start = (statistics.median(starts) / b["startup_s"] - 1) * 100 if len(starts) >= 4 and b.get("startup_s") else 0.0
+        if lag >= CLOUD_RULES["belt_lag_pct"] or slow_start >= 3 * CLOUD_RULES["belt_lag_pct"]:
+            self.raise_alert(lift_id, "BELT_TENSION", "warning", f"Inspect drive belts / synchronising chains: travel time up {max(lag, 0):.0f}%",
+                             f"Full-stroke travel {statistics.median(rises):.1f} s against {b['full_rise_s']:.1f} s baseline"
+                             + (f"; start-up current settles {slow_start:.0f}% slower" if slow_start > 0 else "")
+                             + ". Increased lag: inspect the drive belts or synchronising chains.", ts, source="Chain / belt tension")
+        elif lag < CLOUD_RULES["belt_lag_pct"] / 2 and slow_start < CLOUD_RULES["belt_lag_pct"]:
+            self.resolve_alert(lift_id, "BELT_TENSION", ts)
 
     def tick(self, now=None):
         """Time-based rules; called every couple of seconds."""
@@ -403,8 +499,6 @@ class Engine:
         if not seen or now - seen > 120:
             return "offline"
         if key == "oil_health" and L.oil_probe_fault:
-            return "fault"
-        if key == "column_height" and L.height_fault:
             return "fault"
         if key == "lock_status" and L.lock_suspect:
             return "suspect"

@@ -37,7 +37,9 @@ export function SevBadge({ sev }: { sev: string }) {
 }
 
 const SOURCE_TAG: Record<string, [string, string]> = {
-  'IoT rule': ['IOT AUTO-ALERT', 'b-red'],
+  'Lift check': ['LIFT CHECK', 'b-red'],
+  'Predictive alert': ['PREDICTIVE', 'b-purple'],
+  'Edge rule': ['EDGE RULE', 'b-red'],
   'AI baseline': ['PREDICTIVE', 'b-purple'],
   'Safety rule': ['SAFETY', 'b-red'],
   'QR report': ['QR REPORT', 'b-blue'],
@@ -75,7 +77,7 @@ export function AlertList({ alerts, onChange, showLift = true }: { alerts: Any[]
           <div className="li-ico" style={{ background: sevBg(a) }}>{sevIcon(a)}</div>
           <div className="li-main">
             <div className="li-title">
-              {showLift && <a href={`#/lift/${a.lift_id}`}>2-Post Lift {a.lift_id}</a>}
+              {showLift && <a href="#/monitoring">2-Post Lift {a.lift_id}</a>}
               {showLift && ' · '}{a.title}
             </div>
             {a.detail && <div className="li-detail">{a.detail}</div>}

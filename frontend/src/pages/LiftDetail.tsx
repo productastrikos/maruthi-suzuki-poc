@@ -4,7 +4,7 @@ import { usePoll, type Any } from '../api'
 import { AlertList, HealthRing, SevBadge, StatusPill } from '../components'
 import { ago, clock, dateIST, dateTimeIST, duration, inr, num, timeIST } from '../format'
 import { IBack, ISpark } from '../icons'
-import { ResolveTicketModal, ServicePanel } from '../serviceUi'
+import { RepairDoneModal, ServicePanel } from '../serviceUi'
 
 const axis = { tick: { fontSize: 11, fill: '#8a93a3' }, tickLine: false }
 
@@ -38,7 +38,7 @@ function RootCause({ t, onClosed }: { t: Any; onClosed: () => void }) {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <a className="btn" href={`#/ticket/${t.id}`}>Open ticket</a>
-          <button className="btn btn-primary" onClick={() => setResolving(true)}>Resolve</button>
+          <button className="btn btn-primary" onClick={() => setResolving(true)}>Repair done: send for approval</button>
         </div>
       </div>
       <div className="rc-grid">
@@ -64,7 +64,7 @@ function RootCause({ t, onClosed }: { t: Any; onClosed: () => void }) {
             <div className="card-sub">{t.assignee?.type === 'vendor' ? 'Vendor' : t.assignee?.detail}</div></div>
         </div>
       </div>
-      {resolving && <ResolveTicketModal ticket={t} onClose={() => setResolving(false)} onDone={() => { setResolving(false); onClosed() }} />}
+      {resolving && <RepairDoneModal ticket={t} onClose={() => setResolving(false)} onDone={() => { setResolving(false); onClosed() }} />}
     </div>
   )
 }
@@ -102,7 +102,7 @@ export default function LiftDetail({ liftId }: { liftId: string }) {
             <div className="card-sub" style={{ fontSize: 12.5 }}>{x.lift.floor_name} · Bay {String(x.lift.bay).padStart(2, '0')} · Electro-hydraulic, twin cylinder · 4.0 t capacity · 2.2 kW pump motor</div>
           </div>
           <div style={{ textAlign: 'right', fontSize: 12 }}>
-            <div className="card-sub">Health score</div>
+            <div className="card-sub">Machine health</div>
             <div>Rise time <b className={x.health.rise_dev_pct > 10 ? 'tone-bad' : ''}>{x.health.rise_dev_pct > 0 ? '+' : ''}{x.health.rise_dev_pct}%</b> · Energy <b className={x.health.energy_dev_pct > 10 ? 'tone-warn' : ''}>{x.health.energy_dev_pct > 0 ? '+' : ''}{x.health.energy_dev_pct}%</b> · Gap <b>{x.health.column_gap_p90_mm} mm</b></div>
             <div className="card-sub">vs this lift's own 6-month baseline</div>
           </div>

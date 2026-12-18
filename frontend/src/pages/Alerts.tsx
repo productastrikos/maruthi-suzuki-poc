@@ -1,29 +1,42 @@
+// Alerts & reminders for the outlet's own users (never RO / HO): every alert shows its owner, its state
+// (Sent -> Seen "OK, I will do it" -> Done) and who it goes to next if it is ignored. In-app only; email / WhatsApp proposed.
 import { useState } from 'react'
-import { getJSON, usePoll, type Any } from '../api'
-import { AlertList, KpiCard } from '../components'
-import { SHOW_IOT } from '../config'
+import { getJSON, postJSON, usePoll, type Any } from '../api'
+import { can, useSession } from '../auth'
+import { KpiCard } from '../components'
 import { RenewModal } from '../contracts'
 import { dateTimeIST, dateYIST } from '../format'
-import { IAlert, IBell, ICalendar, IShield, ITicket, IWrench } from '../icons'
-import { CompleteServiceModal, ResolveTicketModal } from '../serviceUi'
+import { notifyChanged } from '../flow'
+import { IAlert, IBell, ICalendar, ICheckCircle, IShield, ITicket, IWrench } from '../icons'
+import { CompleteServiceModal, RepairDoneModal } from '../serviceUi'
+import { StatusChip } from '../status'
 import { PlanTaskModal } from './Planning'
 
-const TABS: [string, string][] = [['all', 'All'], ['service_due', 'Service due'], ['contract_renewal', 'Contracts'], ['breakdown', 'Breakdowns'],
-  ...(SHOW_IOT ? [['iot', 'Lift sensors'] as [string, string]] : [])]
-const TYPE_TAG: Record<string, [string, string]> = {
-  service_due: ['SERVICE DUE', 'b-blue'], contract_renewal: ['CONTRACT', 'b-purple'], breakdown: ['BREAKDOWN', 'b-red'],
+const TABS: [string, string][] = [['all', 'All'], ['due', 'Due'], ['late', 'Late'], ['breakdown', 'Not working'], ['approval', 'Waiting for approval'],
+  ['renewal', 'AMC / calibration'], ['warranty', 'Warranty']]
+const KIND_TAG: Record<string, [string, string]> = {
+  due: ['MAINTENANCE DUE', 'b-blue'], late: ['LATE', 'b-red'], breakdown: ['NOT WORKING', 'b-red'], approval: ['WAITING FOR APPROVAL', 'b-blue'],
+  renewal: ['RENEWAL', 'b-purple'], calibration_expired: ['CALIBRATION EXPIRED', 'b-red'], warranty: ['WARRANTY', 'b-slate'],
 }
 const SEV_BG: Record<string, string> = { critical: 'var(--red-soft)', warning: 'var(--amber-soft)', info: 'var(--blue-soft)' }
 const SEV_COLOR: Record<string, string> = { critical: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' }
 
 function ReminderIcon({ r }: { r: Any }) {
-  const c = SEV_COLOR[r.severity]
-  return r.type === 'contract_renewal' ? <IShield color={c} /> : r.type === 'breakdown' ? <ITicket color={c} /> : r.severity === 'info' ? <ICalendar color={c} /> : <IAlert color={c} />
+  const c = SEV_COLOR[r.severity] ?? 'var(--muted)'
+  if (r.kind === 'renewal' || r.kind === 'calibration_expired' || r.kind === 'warranty') return <IShield color={c} />
+  if (r.kind === 'breakdown') return <ITicket color={c} />
+  if (r.kind === 'approval') return <ICheckCircle color={c} />
+  return r.severity === 'info' ? <ICalendar color={c} /> : <IAlert color={c} />
+}
+
+function State({ s }: { s: string }) {
+  return s === 'Seen' ? <StatusChip kind="ok" text="Seen: OK, I will do it" /> : s === 'Waiting for approval' ? <StatusChip kind="waiting" text="Work done: waiting for approval" />
+    : <StatusChip kind="due" text="Sent" />
 }
 
 export default function Alerts() {
+  const me = useSession()
   const rem = usePoll<Any>('/api/v1/reminders', 15000)
-  const iot = usePoll<Any[]>(SHOW_IOT ? '/api/v1/alerts?status=active&limit=150' : null, 15000)
   const [tab, setTab] = useState('all')
   const [completing, setCompleting] = useState<Any>(null)
   const [rescheduling, setRescheduling] = useState<Any>(null)
@@ -32,101 +45,93 @@ export default function Alerts() {
   const [err, setErr] = useState('')
   const items: Any[] = rem.data?.items ?? []
   const k = rem.data?.kpis
-  const iotList = iot.data ?? []
-  const iotCritical = iotList.filter((a) => a.severity === 'critical').length
-  const shown = items.filter((r) => tab === 'all' || r.type === tab)
-  const refresh = () => { rem.reload(); iot.reload() }
-
+  const shown = items.filter((r) => tab === 'all' || r.kind === tab || (tab === 'renewal' && r.kind === 'calibration_expired'))
+  const refresh = () => { rem.reload(); notifyChanged() }
   const withPlan = async (r: Any, then: (p: Any) => void) => {
     setErr('')
     try {
       const plans: Any[] = await getJSON(`/api/v1/equipment/${r.asset_id}/plans`)
       const p = plans.find((x) => x.id === r.action.plan_id)
-      if (p) then(p); else setErr('That task is no longer planned.')
+      if (p) then(p); else setErr('That job is no longer planned.')
     } catch (e) { setErr(String((e as Error).message)) }
   }
-
+  const seen = async (r: Any) => { await postJSON(`/api/v1/reminders/${encodeURIComponent(r.id)}/seen`); refresh() }
+  const mine = (r: Any) => r.owner?.user_id === me?.id
   return (
     <>
       <div className="page-head">
         <div>
           <h2>Alerts &amp; Reminders</h2>
-          <div className="sub">Reminders before each due date, escalation if nothing is done · open breakdowns are listed with them
-            {!SHOW_IOT && <> · <span className="badge b-slate" title="Email / WhatsApp delivery is proposed; reminders are shown here in the dashboard">PROPOSED</span> delivery by email and WhatsApp</>}</div>
+          <div className="sub">Only for this outlet's users · every alert has an owner and moves Sent → Seen → Done · it is done only when the work is approved ·
+            {' '}<span className="badge b-slate" title="Alerts are shown in the app; email and WhatsApp delivery is proposed">IN-APP</span> email / WhatsApp: proposed</div>
         </div>
-        <div className="tabs" role="tablist">
-          {TABS.map(([v, l]) => (
-            <button key={v} role="tab" aria-selected={tab === v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>
-              {l}{v === 'iot' && iotList.length > 0 ? ` (${iotList.length})` : v !== 'all' && v !== 'iot' ? ` (${items.filter((r) => r.type === v).length})` : ''}</button>))}
-        </div>
+        {can(me, 'settings.write') && <a className="btn" href="#/settings">Trigger times</a>}
       </div>
-
       {k && (
         <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          <KpiCard icon={<IBell />} title="Needs Action" value={k.critical + iotCritical}
-            subs={SHOW_IOT ? [{ lbl: 'Reminders', val: k.critical }, { lbl: 'Lift alerts', val: iotCritical }] : [{ lbl: 'Critical', val: k.critical }, { lbl: 'To watch', val: k.warning }]}
-            status={k.critical + iotCritical ? { text: 'CRITICAL', tone: 'bad' } : { text: 'NOTHING CRITICAL', tone: 'good' }} />
-          <KpiCard icon={<IWrench />} title="Services Overdue" value={k.service_overdue} subs={[{ lbl: 'Due or overdue', val: k.service_due }, { lbl: 'Reminder', val: 'auto' }]}
-            status={k.service_overdue ? { text: 'ESCALATING', tone: 'bad' } : { text: 'ON SCHEDULE', tone: 'good' }} link="#/planning" />
-          <KpiCard icon={<IShield />} title="Contracts" value={k.contracts} subs={[{ lbl: 'Window', val: '90 / 60 / 30 d' }, { lbl: 'Email / WhatsApp', val: 'proposed' }]}
-            status={k.contracts ? { text: 'RENEWAL TRACKING', tone: 'warn' } : { text: 'ALL ACTIVE', tone: 'good' }} link="#/planning" />
-          <KpiCard icon={<ITicket />} title="Open Breakdowns" value={k.breakdowns} subs={SHOW_IOT ? [{ lbl: 'Lift sensors', val: iotList.length }] : [{ lbl: 'Reported via', val: 'QR tag / desk' }]}
-            status={k.breakdowns ? { text: 'AWAITING REPAIR', tone: 'warn' } : { text: 'NONE OPEN', tone: 'good' }} link="#/service" />
+          <KpiCard icon={<IWrench />} title="Late maintenance" value={k.late} subs={[{ lbl: 'Due', val: k.due }, { lbl: 'To manager after', val: `${rem.data.settings.late_escalate_days} days late` }]}
+            status={k.late ? { text: 'FOLLOW UP', tone: 'bad' } : { text: 'ON TIME', tone: 'good' }} link="#/planning" />
+          <KpiCard icon={<ITicket />} title="Machines not working" value={k.breakdowns} subs={[{ lbl: 'Owner', val: 'Supervisor' }, { lbl: 'Then', val: 'Workshop manager' }]}
+            status={k.breakdowns ? { text: 'UNDER REPAIR', tone: 'warn' } : { text: 'NONE', tone: 'good' }} link="#/tickets" />
+          <KpiCard icon={<ICheckCircle />} title="Waiting for approval" value={k.approvals} subs={[{ lbl: 'To Dealer Admin after', val: `${rem.data.settings.approval_wait_h} h` }]}
+            status={k.approvals ? { text: 'TO APPROVE', tone: 'warn' } : { text: 'NONE', tone: 'good' }} link="#/approvals" />
+          <KpiCard icon={<IBell />} title="Seen by the owner" value={`${k.seen}/${k.total}`} subs={[{ lbl: 'Escalated', val: k.escalated }]}
+            status={{ text: 'OK, I WILL DO IT', tone: 'muted' }} />
         </div>
       )}
       {err && <div className="tone-bad" style={{ margin: '0 0 10px', fontWeight: 600 }}>{err}</div>}
-
-      {tab !== 'iot' && (
-        <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-head"><div><div className="card-title">Reminders &amp; follow-ups</div><div className="card-sub">Most urgent first · each one closes when the service is marked done</div></div></div>
-          {!rem.data ? <div className="loading">Loading…</div> : (
-            <div className="list" style={{ marginTop: 6 }}>
-              {shown.map((r) => {
-                const [tagTxt, tagCls] = TYPE_TAG[r.type]
-                const last = r.sent[r.sent.length - 1]
-                return (
-                  <div className="list-item" key={r.id}>
-                    <div className="li-ico" style={{ background: SEV_BG[r.severity] }}><ReminderIcon r={r} /></div>
-                    <div className="li-main">
-                      <div className="li-title">{SHOW_IOT && r.drilldown ? <a href={r.drilldown}>{r.asset_name}</a> : r.asset_name} · {r.title}</div>
-                      <div className="li-detail">{r.detail}</div>
-                      <div className="li-meta">
-                        <span className={`badge ${tagCls}`}>{tagTxt}</span>
-                        {last ? <span className="card-sub" title={r.sent.map((s: Any) => `${s.stage}: ${dateTimeIST(s.ts)} → ${s.to}`).join('\n')}>
-                          {last.stage} {dateTimeIST(last.ts)}{r.sent.length > 1 ? ` (+${r.sent.length - 1} earlier)` : ''}</span>
-                          : r.type !== 'breakdown' && <span className="card-sub">No reminder sent yet</span>}
-                        {r.action.type === 'complete' && <>
-                          <button className="btn btn-sm btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Mark done</button>
-                          <button className="btn btn-sm" onClick={() => withPlan(r, (p) => setRescheduling(p))}>Reschedule</button></>}
-                        {r.action.type === 'renew' && <button className="btn btn-sm btn-primary" onClick={() => setRenew(r.action.contract)}>Renew contract</button>}
-                        {r.action.type === 'ticket' && <>
-                          <button className="btn btn-sm btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Resolve</button>
-                          <a className="btn btn-sm" href={`#/ticket/${r.action.ticket_id}`}>Open ticket</a></>}
-                      </div>
-                    </div>
-                    <div className="li-time">{r.type === 'service_due' || r.type === 'contract_renewal' ? <>due<br />{dateYIST(r.due)}</> : dateYIST(r.due)}</div>
-                  </div>
-                )
-              })}
-              {!shown.length && <div className="empty">No reminders here: everything is on schedule.</div>}
-            </div>
-          )}
-        </div>
-      )}
-
-      {SHOW_IOT && (tab === 'all' || tab === 'iot') && (
-        <div className="card">
-          <div className="card-head"><div><div className="card-title">Lift sensor alerts</div><div className="card-sub">Two-post lifts · IoT rules, baseline deviations, safety rules and device health</div></div></div>
-          <div style={{ paddingTop: 6 }}>
-            {iot.data ? <AlertList alerts={iotList} onChange={iot.reload} /> : <div className="loading">Loading…</div>}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-head">
+          <div className="tabs" role="tablist">
+            {TABS.map(([v, l]) => (
+              <button key={v} role="tab" aria-selected={tab === v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>
+                {l}{v !== 'all' ? ` (${items.filter((r) => r.kind === v || (v === 'renewal' && r.kind === 'calibration_expired')).length})` : ''}</button>))}
           </div>
+          
         </div>
-      )}
-
+        {!rem.data ? <div className="loading">Loading…</div> : (
+          <div className="list" style={{ marginTop: 6 }}>
+            {shown.map((r) => {
+              const [tagTxt, tagCls] = KIND_TAG[r.kind] ?? [String(r.kind).toUpperCase(), 'b-slate']
+              const last = (r.sent ?? [])[(r.sent ?? []).length - 1]
+              return (
+                <div className="list-item" key={r.id}>
+                  <div className="li-ico" style={{ background: SEV_BG[r.severity] }}><ReminderIcon r={r} /></div>
+                  <div className="li-main">
+                    <div className="li-title"><a href={`#/machine/${r.asset_id}`}>{r.asset_name}</a> · {r.title}</div>
+                    <div className="li-detail">{r.detail}</div>
+                    <div className="alert-owner">
+                      <span><b>Owner:</b> {r.owner?.role_label} {r.owner?.name}</span>
+                      <State s={r.state} />
+                      <span className={r.escalated ? 'tone-bad' : 'card-sub'}>{r.escalated ? '⚠ Escalated · ' : ''}{r.next_step}</span>
+                    </div>
+                    <div className="li-meta">
+                      <span className={`badge ${tagCls}`}>{tagTxt}</span>
+                      {last && <span className="card-sub" title={r.sent.map((s: Any) => `${s.stage}: ${dateTimeIST(s.ts)} → ${s.to}`).join('\n')}>{last.stage} {dateTimeIST(last.ts)}</span>}
+                      {r.state === 'Sent' && (mine(r) || can(me, 'work.approve')) && r.kind !== 'approval' &&
+                        <button className="btn btn-sm" onClick={() => seen(r)}>👍 OK, I will do it</button>}
+                      {r.action?.type === 'complete' && r.state !== 'Waiting for approval' && <>
+                        <button className="btn btn-sm btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Work done</button>
+                        {can(me, 'plan.change') && <button className="btn btn-sm" onClick={() => withPlan(r, (p) => setRescheduling(p))}>Change date</button>}</>}
+                      {r.action?.type === 'renew' && can(me, 'vendors.write') && <button className="btn btn-sm btn-primary" onClick={() => setRenew(r.action.contract)}>Renew contract</button>}
+                      {r.action?.type === 'ticket' && r.state !== 'Waiting for approval' && <>
+                        <button className="btn btn-sm btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Repair done</button>
+                        <a className="btn btn-sm" href={`#/ticket/${r.action.ticket_id}`}>Open ticket</a></>}
+                      {(r.action?.type === 'approve' || r.state === 'Waiting for approval') && can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href="#/approvals">Open approvals</a>}
+                    </div>
+                  </div>
+                  <div className="li-time">{['due', 'late', 'renewal', 'warranty'].includes(r.kind) ? <>due<br />{dateYIST(r.due)}</> : dateYIST(r.due)}</div>
+                </div>
+              )
+            })}
+            {!shown.length && <div className="empty">No alerts here: everything is on time.</div>}
+          </div>
+        )}
+      </div>
       {completing && <CompleteServiceModal asset={{ id: completing.asset_id, name: completing.asset.name }} plan={completing} onClose={() => setCompleting(null)} onDone={refresh} />}
       {rescheduling && <PlanTaskModal plan={rescheduling} onClose={() => setRescheduling(null)} onDone={refresh} />}
       {renew && <RenewModal c={renew} onClose={() => setRenew(null)} onDone={() => { setRenew(null); refresh() }} />}
-      {resolving && <ResolveTicketModal ticket={resolving} onClose={() => setResolving(null)} onDone={() => { setResolving(null); refresh() }} />}
+      {resolving && <RepairDoneModal ticket={resolving} onClose={() => setResolving(null)} onDone={() => { setResolving(null); refresh() }} />}
     </>
   )
 }

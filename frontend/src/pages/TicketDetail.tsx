@@ -4,7 +4,7 @@ import { SHOW_IOT } from '../config'
 import { clock, dateIST, dateTimeIST, inr, num } from '../format'
 import { IBack, IMsg, ISpark } from '../icons'
 import { ContactVendor, Impact, Priority, SlaText, TicketStatus } from '../maint'
-import { ProofChips, ResolveTicketModal } from '../serviceUi'
+import { ProofChips, RepairDoneModal } from '../serviceUi'
 
 function SlaRow({ label, c, hours }: { label: string; c: Any; hours?: number }) {
   if (!c || c.state === 'unassigned') return null
@@ -40,9 +40,17 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
     try { await postJSON(url, body); await d.reload() } finally { setBusy(false) }
   }
   const setStatus = (status: string, extra: Any = {}) => act(`/api/v1/tickets/${t.id}/status`, { status, ...extra })
-  const open = !['resolved', 'closed'].includes(t.status)
+  const open = !['resolved', 'closed'].includes(t.status)      // waiting_approval is still open work until approved
   const since = (t.resolved_at || t.closed_at || Date.now() / 1000) - t.opened_at
   const c = t.contract
+  const ev: Any[] = t.events ?? []
+  const firstOf = (kinds: string[]) => ev.find((e) => kinds.includes(e.kind))?.ts
+  const steps: [string, number | null | undefined][] = [
+    ['Reported', t.opened_at],
+    ['Seen', t.responded_at ?? firstOf(['in_progress', 'assigned'])],
+    ['Fixed', t.resolved_at ?? firstOf(['waiting_approval', 'resolved'])],
+    ['Approved', t.closed_at ?? (t.status === 'closed' ? firstOf(['closed']) : null)],
+  ]
 
   return (
     <>
@@ -58,9 +66,15 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             </div>
             <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>{t.title}</div>
             <div className="card-sub" style={{ fontSize: 12.5 }}>
-              {SHOW_IOT && t.asset.kind === 'lift' ? <a href={`#/lift/${t.asset_id}`}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
+              {t.asset.kind === 'lift' ? <a href={SHOW_IOT ? `#/lift/${t.asset_id}` : '#/monitoring'}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
             </div>
             <div className="card-sub">Opened {dateTimeIST(t.opened_at)} by {t.reported_by} · Category {t.category}</div>
+            <ol className="tk-steps">
+              {steps.map(([label, ts], i) => (
+                <li key={label} className={ts ? 'done' : i === steps.findIndex(([, x]) => !x) ? 'now' : ''}>
+                  <b>{label}</b><span>{ts ? dateTimeIST(ts) : t.status === 'waiting_approval' && label === 'Approved' ? 'Waiting for approval' : '–'}</span>
+                </li>))}
+            </ol>
           </div>
           {t.impact === 'down' && (
             <div style={{ textAlign: 'right' }}>
@@ -83,9 +97,8 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             {['open', 'assigned'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress')}>Mark on site</button>}
             {['assigned', 'in_progress'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('waiting_parts', { note: 'spares ordered' })}>Waiting for parts</button>}
             {t.status === 'waiting_parts' && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress', { note: 'parts received' })}>Parts received</button>}
-            {open && <button className="btn btn-primary" disabled={busy} onClick={() => setResolve('resolved')}>Mark resolved</button>}
-            {t.status === 'resolved' && <button className="btn" disabled={busy} onClick={() => setStatus('assigned')}>Re-open</button>}
-            {t.status === 'resolved' && <button className="btn btn-primary" disabled={busy} onClick={() => setStatus('closed')}>Verify &amp; close</button>}
+            {open && t.status !== 'waiting_approval' && <button className="btn btn-primary" disabled={busy} onClick={() => setResolve('resolved')}>Repair done: send for approval</button>}
+            {t.status === 'waiting_approval' && <a className="btn btn-primary" href="#/approvals">Waiting for approval: open Approvals</a>}
           </div>
         )}
       </div>
@@ -101,9 +114,9 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
               {t.parts?.length > 0 && <><span className="k">Parts</span><span>{t.parts.join(' · ')}</span></>}
               {t.cost != null && <><span className="k">Repair cost</span><span>{t.cost ? inr(t.cost) : 'Nil (covered)'}</span></>}
             </div>
-            {SHOW_IOT && t.evidence?.length > 0 && (
+            {t.evidence?.length > 0 && (
               <div style={{ padding: '0 16px 14px' }}>
-                <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)', letterSpacing: '0.05em' }}>SENSOR EVIDENCE</div>
+                <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)', letterSpacing: '0.05em' }}>LIFT MONITORING DATA</div>
                 <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>{t.evidence.map((e: string, i: number) => <li key={i}>{e}</li>)}</ul>
                 {t.first_warning_at && (
                   <div className="warned"><ISpark color="var(--purple)" />
@@ -113,10 +126,10 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
             )}
           </div>
           <div className="card">
-            <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, service report or photos of this repair (optional)</div></div></div>
+            <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, maintenance report or photos of this repair (optional)</div></div></div>
             <div style={{ padding: '10px 16px 14px' }}>
               {t.proofs?.length ? <ProofChips proofs={t.proofs} />
-                : <span className="tone-muted">{open ? 'Invoices or reports can be attached when the repair is resolved.' : 'No documents attached.'}</span>}
+                : <span className="tone-muted">{open ? 'The bill or photos are added when the repair is sent for approval.' : 'No documents attached.'}</span>}
             </div>
           </div>
           <div className="card">
@@ -182,7 +195,7 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
       </div>
 
       {contact && <ContactVendor ticket={t} onClose={() => setContact(false)} onDone={() => { setContact(false); d.reload() }} />}
-      {resolve && <ResolveTicketModal ticket={t} onClose={() => setResolve(null)} onDone={() => { setResolve(null); d.reload() }} />}
+      {resolve && <RepairDoneModal ticket={t} onClose={() => setResolve(null)} onDone={() => { setResolve(null); d.reload() }} />}
     </>
   )
 }

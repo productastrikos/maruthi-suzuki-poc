@@ -1,84 +1,64 @@
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+// Dealer view: one parent dealer's outlets (scope-filtered on the server), on the map and by on-time maintenance.
+import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useState } from 'react'
+import { usePoll, type Any } from '../api'
 import { KpiCard } from '../components'
-import { complianceColor, DEALER_BY_ID, RO_BY_ID, summarise, WORKSHOPS } from '../data/network'
-import GeoMap from '../geo/GeoMap'
-import { IActivity, IAlert, IGauge, ILift, IWrench, IGrid, IBack } from '../icons'
+import IndiaMap, { onTimeColor } from '../geo/IndiaMap'
+import { IActivity, IAlert, IGauge, IGrid } from '../icons'
 import { num } from '../format'
 
-export default function DealerView({ dealerId, showBack }: { dealerId: string; showBack: boolean }) {
-  const d = DEALER_BY_ID[dealerId]
-  if (!d) return <div className="empty">Unknown dealer</div>
-  const ws = WORKSHOPS.filter((w) => w.dealerId === dealerId)
-  const s = summarise(ws)
-  const chart = [...ws].sort((a, b) => a.compliance - b.compliance)
-    .map((w) => ({ name: w.name.replace(`${d.name} – `, '').replace(/^Dealer Group .* – /, ''), compliance: w.compliance }))
-
+export default function DealerView({ dealerId }: { dealerId: string }) {
+  const s = usePoll<Any>(`/api/v1/network/summary?dealer=${encodeURIComponent(dealerId)}`, 60000).data
+  const [picked, setPicked] = useState<Any>(null)
+  if (!s) return <div className="loading">Loading dealer…</div>
+  if (!s.outlets.length) return <div className="card"><div className="empty">This dealer is outside your scope.</div></div>
+  const k = s.kpis
+  const name = s.outlets[0].dealer_name
+  const chart = [...s.outlets].sort((a: Any, b: Any) => a.on_time_pct - b.on_time_pct).map((o: Any) => ({ name: o.name.replace(`${name} – `, ''), on_time_pct: o.on_time_pct }))
   return (
     <>
-      {showBack && <div style={{ marginBottom: 10 }}><a href="#/network" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><IBack size={14} /> Dealer Network</a></div>}
       <div className="page-head">
-        <div>
-          <h2>{d.name}</h2>
-          <div className="sub">Parent dealer · {d.region} region · RO {RO_BY_ID[d.ro].name} · {ws.length} workshops · equipment maintenance across all outlets</div>
-        </div>
-        <span className="pill-count">DEALER VIEW</span>
+        <div><h2>{name}</h2><div className="sub">Parent dealer · RO {s.outlets[0].ro_name} · {s.count} outlets · machine maintenance across all outlets</div></div>
       </div>
-
-      <div className="grid kpis">
-        <KpiCard icon={<IGrid />} title="Workshops" value={ws.length} subs={[{ lbl: 'Pilot', val: ws.filter((w) => w.iot === 'pilot').length }, { lbl: 'Below 75%', val: s.below75 }]}
-          status={{ text: 'OWN OUTLETS', tone: 'muted' }} />
-        <KpiCard icon={<ILift />} title="Equipment" value={num(s.equipment)} subs={[{ lbl: 'Two-post lifts', val: s.lifts }]} status={{ text: 'REGISTERED', tone: 'muted' }} />
-        <KpiCard icon={<IActivity />} title="Maintenance Compliance" value={s.compliance} unit="%" subs={[{ lbl: 'Target', val: '95%' }]}
-          status={s.compliance >= 90 ? { text: 'ON TRACK', tone: 'good' } : { text: 'BELOW TARGET', tone: 'warn' }} />
-        <KpiCard icon={<IGauge />} title="Equipment Availability" value={s.availability} unit="%" subs={[{ lbl: 'Under repair', val: s.underRepair }]} status={{ text: 'TODAY', tone: 'muted' }} />
-        <KpiCard icon={<IAlert />} title="Overdue Maintenance" value={s.overdue} subs={[{ lbl: 'Due in 7 days', val: s.dueSoon }]}
-          status={s.overdue ? { text: 'FOLLOW UP', tone: 'warn' } : { text: 'NONE', tone: 'good' }} />
-        <KpiCard icon={<IWrench />} title="Under Repair" value={s.underRepair} subs={[{ lbl: 'Outlets affected', val: ws.filter((w) => w.underRepair).length }]}
-          status={s.underRepair ? { text: 'BEING REPAIRED', tone: 'muted' } : { text: 'NONE', tone: 'good' }} />
+      <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+        <KpiCard icon={<IGrid />} title="Outlets" value={s.count} subs={[{ lbl: 'Machines', val: s.outlets.reduce((a: number, o: Any) => a + o.machines, 0) }]} status={{ text: 'IN YOUR SCOPE', tone: 'muted' }} />
+        <KpiCard icon={<IActivity />} title="On-time maintenance" value={k.on_time.value} unit="%" subs={[{ lbl: 'Previous 90 days', val: `${k.on_time.prev}%` }]} status={{ text: k.on_time.value >= 90 ? 'ON TRACK' : 'NEEDS ATTENTION', tone: k.on_time.value >= 90 ? 'good' : 'warn' }} />
+        <KpiCard icon={<IGauge />} title="Machine availability" value={num(k.availability.value, 1)} unit="%" subs={[{ lbl: 'Not working', val: k.not_working.value }]} status={{ text: 'MACHINES WORKING', tone: 'good' }} />
+        <KpiCard icon={<IAlert />} title="Late maintenance" value={k.late.value} unit="jobs" subs={[{ lbl: 'Missing mandatory', val: s.missing_mandatory.length }]} status={{ text: k.late.value ? 'FOLLOW UP' : 'NONE LATE', tone: k.late.value ? 'warn' : 'good' }} />
       </div>
-
       <div className="grid row-charts" style={{ marginTop: 0, marginBottom: 14 }}>
         <div className="card">
-          <div className="card-head" style={{ paddingBottom: 10 }}><div><div className="card-title">Outlets on map</div><div className="card-sub">Colour = maintenance compliance · blue ring = pilot workshop</div></div></div>
-          <GeoMap workshops={ws} height={430} focusKey={dealerId} />
+          <div className="card-head" style={{ paddingBottom: 10 }}><div><div className="card-title">Outlets on the map</div><div className="card-sub">Dot colour = on-time maintenance · blue ring = pilot outlet</div></div></div>
+          <IndiaMap outlets={s.outlets} onPick={setPicked} picked={picked} height={430} />
+          {picked && <div className="outlet-card"><b>{picked.name}</b><div className="card-sub">{picked.format_name} · {picked.on_time_pct}% on time · {picked.machines} machines</div>
+            {picked.pilot && <a className="btn btn-sm btn-primary" href="#/equipment" style={{ marginTop: 6 }}>Open outlet</a>}</div>}
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Maintenance compliance by outlet</div><div className="card-sub">Tasks done on or before the due date · last 90 days</div></div></div>
+          <div className="card-head"><div><div className="card-title">On-time maintenance by outlet</div><div className="card-sub">Jobs done on or before the due date · last 90 days</div></div></div>
           <div style={{ height: 430, padding: '8px 12px 8px 4px' }}>
             <ResponsiveContainer>
-              <BarChart data={chart} layout="vertical" margin={{ left: 20 }}>
+              <BarChart data={chart} layout="vertical" margin={{ left: 20, right: 36 }}>
                 <CartesianGrid stroke="#eef1f5" horizontal={false} />
                 <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: '#8a93a3' }} unit="%" />
-                <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 11, fill: '#5d6573' }} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Bar dataKey="compliance" radius={[0, 4, 4, 0]} barSize={14}>
-                  {chart.map((c, i) => <Cell key={i} fill={complianceColor(c.compliance)} />)}
+                <YAxis type="category" dataKey="name" width={130} tick={{ fontSize: 11, fill: '#5d6573' }} />
+                <Tooltip formatter={(v) => [`${v}%`, 'On time']} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <Bar dataKey="on_time_pct" fill="#257de0" radius={[0, 4, 4, 0]} barSize={13}>
+                  <LabelList dataKey="on_time_pct" position="right" formatter={(v: number) => `${v}%`} style={{ fontSize: 11, fill: '#3c4452' }} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
       </div>
-
       <div className="card">
-        <div className="card-head"><div><div className="card-title">Workshops</div><div className="card-sub">Open the pilot workshop's equipment register</div></div></div>
+        <div className="card-head"><div><div className="card-title">Outlets</div><div className="card-sub">Open the pilot outlet's machine register</div></div></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
-            <thead><tr><th>Workshop</th><th>Code</th><th>City</th><th className="num">Equipment</th><th className="num">Two-post lifts</th><th>Compliance</th><th className="num">Availability</th><th className="num">Overdue</th><th className="num">Due 7 d</th><th className="num">Under repair</th><th>Data</th></tr></thead>
-            <tbody>
-              {ws.map((w) => (
-                <tr key={w.id} className={w.iot === 'pilot' ? 'click' : ''} onClick={() => { if (w.iot === 'pilot') window.location.hash = '#/equipment' }}>
-                  <td><b>{w.name.replace(`${d.name} – `, '')}</b>{w.iot === 'pilot' && <span className="badge b-blue" style={{ marginLeft: 6 }}>PILOT</span>}</td>
-                  <td className="mono">{w.code}</td><td>{w.city}</td>
-                  <td className="num">{w.equipment}</td><td className="num">{w.lifts}</td>
-                  <td style={{ minWidth: 150 }}><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className="bar-track" style={{ flex: 1 }}><i style={{ width: `${w.compliance}%`, background: complianceColor(w.compliance) }} /></span>
-                    <b style={{ color: complianceColor(w.compliance) }}>{w.compliance}%</b></div></td>
-                  <td className="num">{w.availability}%</td><td className="num">{w.overdue}</td><td className="num">{w.dueSoon}</td><td className="num">{w.underRepair}</td>
-                  <td><span className="card-sub">app · {w.lastSync}</span></td>
-                </tr>
-              ))}
-            </tbody>
+            <thead><tr><th>Outlet</th><th>Format</th><th className="num">Machines</th><th>On-time</th><th className="num">Availability</th><th className="num">Late</th><th className="num">Not working</th><th></th></tr></thead>
+            <tbody>{s.outlets.map((o: Any) => (
+              <tr key={o.code}><td><b>{o.name}</b><div className="card-sub">{o.code} · {o.city}</div></td><td>{o.format_name}</td><td className="num">{o.machines}</td>
+                <td><b style={{ color: onTimeColor(o.on_time_pct) }}>{o.on_time_pct}%</b></td><td className="num">{o.availability_pct}%</td><td className="num">{o.late}</td>
+                <td className="num">{o.not_working}</td><td>{o.pilot ? <a className="btn btn-sm btn-primary" href="#/equipment">Open outlet</a> : <span className="card-sub">demo outlet</span>}</td></tr>))}</tbody>
           </table>
         </div>
       </div>

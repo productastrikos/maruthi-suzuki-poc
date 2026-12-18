@@ -55,7 +55,7 @@ export default function Devices() {
         <a className="btn" href={apiUrl('/docs')} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ICode size={14} /> Open API reference</a>
       </div>
       <div className="advisory" style={{ marginBottom: 14 }}><span className="tag">PROPOSED</span>
-        Sensor kit, gateways and device APIs are proposed for a later phase. Device status and readings on this page are illustrative, not from installed hardware.</div>
+        Sensor kit, gateways and device APIs. The current sensor plan is on Lift monitoring → Sensors &amp; architecture.</div>
 
       <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
         <KpiCard icon={<IWifi />} title="Gateways Online" value={<>{sm.gateways_online}<small>/ {sm.gateways_total}</small></>}

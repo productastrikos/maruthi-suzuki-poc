@@ -38,7 +38,7 @@ export default function Tickets() {
             subs={[{ lbl: 'Response SLA met', val: `${k.response_sla_pct_90d ?? '–'}%` }, { lbl: 'Tickets', val: k.tickets_90d }]}
             status={{ text: (k.response_sla_pct_90d ?? 100) >= 90 ? 'ON TARGET' : 'BELOW 90% TARGET', tone: (k.response_sla_pct_90d ?? 100) >= 90 ? 'good' : 'warn' }} />
           <KpiCard icon={<IWrench />} title="Avg Time to Fix · 90 d" value={num(k.avg_resolution_h_90d, 1)} unit="hrs"
-            subs={[{ lbl: 'Report → resolved', val: 'clock hours' }]} status={{ text: 'ALL ASSETS', tone: 'muted' }} />
+            subs={[{ lbl: 'Report → fix time', val: 'clock hours' }]} status={{ text: 'ALL ASSETS', tone: 'muted' }} />
         </div>
       )}
 
@@ -51,7 +51,7 @@ export default function Tickets() {
                 <button key={v} className={`tab ${kind === v ? 'active' : ''}`} onClick={() => setKind(v)}>{l}</button>))}
             </div>
             <div className="tabs">
-              {[['open', 'Open'], ['resolved', 'Resolved'], ['', 'All']].map(([v, l]) => (
+              {[['open', 'Open'], ['waiting_approval', 'Waiting for approval'], ['closed', 'Closed'], ['', 'All']].map(([v, l]) => (
                 <button key={v} className={`tab ${scope === v ? 'active' : ''}`} onClick={() => setScope(v)}>{l}</button>))}
             </div>
           </div>
@@ -67,7 +67,8 @@ export default function Tickets() {
                   <td><b>{t.title}</b><div className="card-sub">{t.category} · {t.source}</div></td>
                   <td><Priority p={t.priority} /> <Impact i={t.impact} /></td>
                   <td><TicketStatus s={t.status} />{t.escalated_at && t.status !== 'closed' && <div><span className="badge b-purple" style={{ marginTop: 4 }}>ESCALATED</span></div>}</td>
-                  <td>{t.sla.assignee ? <><b>{t.sla.assignee.name}</b><div className="card-sub">{t.sla.assignee.type === 'vendor' ? 'Vendor' : t.sla.assignee.detail}</div></> : <span className="badge b-red">UNASSIGNED</span>}</td>
+                  <td>{t.sla.assignee ? <><b>{t.sla.assignee.type === 'vendor' ? String(t.sla.assignee.name).split(' ').slice(0, 2).join(' ') : t.sla.assignee.name}</b>
+                    <div className="card-sub">{t.sla.assignee.type === 'vendor' ? `Outside company · ${t.sla.assignee.detail}` : t.sla.assignee.detail}</div></> : <span className="badge b-red">UNASSIGNED</span>}</td>
                   <td><SlaText c={t.sla.response} /></td>
                   <td><SlaText c={t.sla.resolution} /></td>
                   <td className="num">{duration(t.age_s)}</td>

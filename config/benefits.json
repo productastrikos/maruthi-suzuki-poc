@@ -1,0 +1,14 @@
+{
+  "label": "Estimate",
+  "note": "Estimates for MSIL's DE scorecard. Replace with figures from the pilot workshop (hours a week on paper records, sheets used).",
+  "per_outlet_month": {
+    "cost_saved_inr": 18000,
+    "man_days_saved": 2.5,
+    "a3_sheets_saved": 60
+  },
+  "basis": [
+    "Cost saved: fewer unplanned repairs and lift downtime (assumed Rs 18,000 per outlet per month)",
+    "Man-days saved: no paper registers or manual follow-ups (assumed 2.5 days per outlet per month)",
+    "Paper saved: A3 maintenance sheets no longer printed (assumed 60 sheets per outlet per month)"
+  ]
+}

@@ -7,10 +7,12 @@ from shared.registry import (EQUIPMENT, EQUIPMENT_BY_ID, ESCALATION_TO, LIFT_BY_
                              TECH_BY_ID, TECHNICIANS, VENDOR_BY_ID, VENDORS, asset_info, assignee_info)
 
 from .analytics import DAY, working_overlap_h
+from .floorkit import LIFT_STOP_PROBLEMS
 from .db import Database
 
 OPEN_STATES = ("open", "assigned", "in_progress", "waiting_parts")
 STATUS_LABEL = {"open": "Open", "assigned": "Assigned", "in_progress": "In progress", "waiting_parts": "Waiting for parts",
+                "waiting_approval": "Waiting for approval",
                 "resolved": "Resolved", "closed": "Closed"}
 PRIORITY_LABEL = {"P1": "P1 · Critical", "P2": "P2 · High", "P3": "P3 · Medium", "P4": "P4 · Low"}
 
@@ -90,7 +92,7 @@ class CMMS:
         sql = "SELECT * FROM tickets WHERE 1=1"
         params = []
         if status == "open":
-            sql += " AND status IN ('open','assigned','in_progress','waiting_parts')"
+            sql += " AND status IN ('open','assigned','in_progress','waiting_parts','waiting_approval')"
         elif status == "resolved":
             sql += " AND status IN ('resolved','closed')"
         elif status:
@@ -162,12 +164,18 @@ class CMMS:
         assignee = body.get("assignee_id") or self.suggest_assignee(body["asset_id"], body.get("category", ""))
         source = body.get("source") or "Desk"
         impact = body.get("impact") or "down"
-        priority = body.get("priority") or ("P1" if impact == "down" and asset["kind"] == "lift" else "P2" if impact == "down" else "P3")
+        # lock, lowering and noise problems on a lift always mean "Stop using" (P1), whatever was answered to "Can it be used?"
+        stop = asset["kind"] == "lift" and ((body.get("title") or "") in LIFT_STOP_PROBLEMS or bool(body.get("stop_use")))
+        if stop:
+            impact = "down"
+        priority = "P1" if stop else body.get("priority") or ("P1" if impact == "down" and asset["kind"] == "lift" else "P2" if impact == "down" else "P3")
         self.db.x("INSERT INTO tickets(id, asset_id, asset_kind, opened_at, status, source, priority, impact, category, title, "
-                  "description, evidence, parts, assignee_id, reported_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  "description, evidence, parts, assignee_id, reported_by, stop_use) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (tid, body["asset_id"], asset["kind"], now, "assigned" if assignee else "open", source, priority, impact,
                    body.get("category") or "General", body.get("title") or "Breakdown reported",
-                   body.get("description"), "[]", "[]", assignee, body.get("reported_by") or "Service advisor"))
+                   body.get("description"), "[]", "[]", assignee, body.get("reported_by") or "Service advisor", 1 if stop else 0))
+        if stop:
+            self.event(tid, "comment", "Stop using: a lock, lowering or noise problem on a lift always takes it out of use (P1)", "System", now)
         how = "via QR tag scan" if source == "QR scan" else "from service desk"
         self.event(tid, "opened", f"Ticket raised {how} by {body.get('reported_by') or 'Service advisor'}"
                    f"{' – ' + body['description'] if body.get('description') else ''}", body.get("reported_by"), now)
@@ -242,11 +250,11 @@ class CMMS:
         elif status == "closed":
             if not t["resolved_at"]:
                 sets["resolved_at"] = now
-                sets["action_taken"] = body.get("action_taken") or t["action_taken"] or "Repaired and tested. Returned to service."
+                sets["action_taken"] = body.get("action_taken") or t["action_taken"] or "Repaired and tested. Back in use."
             if not t["responded_at"]:
                 sets["responded_at"] = now
             sets["closed_at"] = now
-            text = "Closed after verification – asset back in service"
+            text = "Closed after verification – machine back in use"
         elif status == "assigned":
             text = "Re-opened"
             sets["resolved_at"] = None

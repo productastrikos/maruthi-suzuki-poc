@@ -30,7 +30,18 @@ def check(cond, msg):
 
 check.failed = 0
 
+JPG = base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 64).decode()
+
+
+def photo():
+    return {"kind": "photo", "filename": "p.jpg", "mime": "image/jpeg", "data": JPG, "captured_in_app": True}
+
+
 with TestClient(appmod.app) as c:
+    def login(uid):
+        return {"Authorization": "Bearer " + c.post("/api/v1/auth/demo-login", json={"user_id": uid}).json()["token"]}
+    TECH, SUP = login("U-TECH"), login("U-SUP")
+    c.headers.update(login("U-WM"))          # the workshop manager drives the desktop flow
     r = c.get("/api/v1/equipment").json()
     k = r["kpis"]
     print("kpis", k)
@@ -38,7 +49,22 @@ with TestClient(appmod.app) as c:
     check({i["group"] for i in r["items"]} == {"Vehicle lifts", "Workshop machinery"}, "workshop machinery and lifts only")
     lift_text = " ".join(f"{i['model']} {i['plan']['next']['task']}" for i in r["items"] if i["kind"] == "lift").lower()
     check("oil" not in lift_text and "hydraulic" not in lift_text, "nothing about oil on the lifts")
-    check(k["overdue"] == 0 and k["down"] == 0, "calm demo data: nothing overdue, nothing down")
+    check(k["overdue"] == 0 and k["down"] == 1, "calm demo data: nothing overdue, only the one lift down")
+    check(k["units_running"] + k["units_limited"] + k["units_down"] == k["units"] and k["units_down"] == 1,
+          f"running counts units ({k['units_running']} / {k['units']} units)")
+    mon = c.get("/api/v1/monitoring/lifts").json()
+    down = [x for x in mon["lifts"] if x["status"] == "down"]
+    check(len(mon["lifts"]) == 2 and len(down) == 1 and down[0]["id"] == "GF-L02", "monitoring: 2 lifts, GF-L02 down")
+    labels = [e["label"] for e in down[0]["down"]["evidence"]]
+    check({"Breakdown ticket open", "Supply voltage at the trip", "Motor current at the trip", "Lift cycles since then"} <= set(labels),
+          "monitoring: down status explained with ticket, voltage, current and cycle data")
+    check(all(d["GF-L01"] >= 0 and "GF-L02" in d for d in mon["daily_energy"]) and len(mon["daily_energy"]) == 14, "monitoring: 14 days of energy per lift")
+    check(" oil" not in str(mon).lower() and "hydraulic" not in str(mon).lower(), "monitoring: nothing about oil or hydraulics (screw-drive lift)")
+    paths = c.get("/openapi.json").json()["paths"]
+    check(all(p in paths for p in ("/api/v1/telemetry/carriage-height", "/api/v1/telemetry/nut-gap", "/api/v1/telemetry/vibration",
+                                   "/api/v1/telemetry/motor-temp", "/api/v1/telemetry/reed-switch")),
+          "API docs: SME sensor endpoints (carriage height, nut gap, vibration, motor temperature, reed switch)")
+    check(not any("oil" in p or "pressure" in p for p in c.get("/openapi.json").json()["paths"]), "API docs: no oil or pressure endpoints")
     names = " ".join(i["name"] for i in r["items"]).lower()
     check(not any(x in names for x in ("paint booth", "ac service station", "screw air compressor")), "removed equipment not listed")
     drill = [i for i in r["items"] if i["drilldown"]]
@@ -57,7 +83,7 @@ with TestClient(appmod.app) as c:
     eid = n["id"]
     check(eid == "EQ-13" and n["asset_tag"] == "PWA-EQ-013" and n["plan"]["count"] == 2, f"new id {eid}, tag, 2 plan tasks")
     check(c.post("/api/v1/equipment", json=reg).status_code == 422, "duplicate serial rejected")
-    check(c.post("/api/v1/equipment", json={**reg, "serial": "x", "name": ""}).status_code == 422, "blank name rejected")
+    check(c.post("/api/v1/equipment", json={**reg, "serial": "x", "cat_id": "paint-booth"}).status_code == 422, "type not in the master rejected")
     check(c.post("/api/v1/equipment", json={**reg, "serial": "y", "installed": "yesterday"}).status_code == 422, "bad date rejected")
     u = c.patch(f"/api/v1/equipment/{eid}", json={"location": "AC bay", "make": "Corghi"})
     check(u.status_code == 200 and u.json()["location"] == "AC bay", "update new equipment")
@@ -87,25 +113,38 @@ with TestClient(appmod.app) as c:
     types = {i["type"] for i in rem["items"]}
     print("reminders", rem["kpis"], types)
     check({"service_due", "contract_renewal", "breakdown"} <= types, "reminders cover service, contracts, breakdowns")
-    check(rem["kpis"]["critical"] == 0, "no critical reminders in the demo data")
+    check(rem["kpis"]["critical"] == 1, "only the lift breakdown is critical")
 
-    # --- 4 service completion (documents optional)
-    overs = [x for x in p["items"] if x["state"] in ("overdue", "due_soon") and x["asset_id"].startswith("EQ-")]
+    # --- 4 maintenance completion: evidence is mandatory, work is sent for approval
+    waiting = {w["plan_id"] for w in c.get("/api/v1/waiting-approval").json()["items"] if w["plan_id"]}   # the storyline seeds two
+    overs = sorted([x for x in p["items"] if x["asset_id"].startswith("EQ-") and not x["vendor_id"] and x["id"] not in waiting],
+                   key=lambda x: x["days_left"])
     over, other = overs[0], overs[1]
     base = {"plan_id": over["id"], "summary": "Done", "done_by_id": "T-01"}
-    nd = c.post("/api/v1/service/complete", json={"plan_id": other["id"], "summary": "Done", "done_by_id": "T-01", "cost": 500})
-    check(nd.status_code == 201 and nd.json()["record"]["proofs"] == [], "completion without documents accepted")
+    check(c.post("/api/v1/service/complete", headers=TECH, json={"plan_id": other["id"], "summary": "Done", "done_by_id": "T-01"}).status_code == 422,
+          "work done without evidence refused")
+    nd = c.post("/api/v1/service/complete", headers=TECH, json={"plan_id": other["id"], "summary": "Done", "done_by_id": "T-01",
+                                                                 "checklist": [{"item": "Checked", "ok": True}], "proofs": [photo()]})
+    check(nd.status_code == 201 and nd.json()["state"] == "awaiting_approval", "in-house job with photo + checklist sent for approval")
+    check(c.post(f"/api/v1/approvals/{nd.json()['id']}/approve", headers=SUP).status_code == 200, "supervisor approves the routine job")
     check(c.post("/api/v1/service/complete", json={**base, "proofs": [{"kind": "invoice", "filename": "a.pdf", "mime": "application/pdf", "data": base64.b64encode(b"MZ not a pdf").decode()}]}).status_code == 422,
           "fake pdf rejected")
     check(c.post("/api/v1/service/complete", json={**base, "proofs": [{"kind": "invoice", "filename": "a.html", "mime": "text/html", "data": PDF}]}).status_code == 422,
           "html upload rejected")
-    check(c.post("/api/v1/service/complete", json={**base, "done_on": time.time() + 10 * 86400, "proofs": [{"kind": "photo", "filename": "a.png", "mime": "image/png", "data": PNG}]}).status_code == 422,
-          "future date rejected")
-    ok = c.post("/api/v1/service/complete", json={**base, "cost": 1000, "proofs": [{"kind": "invoice", "filename": "inv 1.pdf", "mime": "application/pdf", "data": PDF}]})
-    check(ok.status_code == 201, f"completion with invoice -> {ok.status_code} {ok.text[:200] if ok.status_code != 201 else ''}")
-    res = ok.json()
-    check(res["plan"]["state"] != "overdue" and res["plan"]["days_left"] > 20, f"next due moved: {res['plan']['days_left']} d, {res['plan']['state']}")
-    pr = res["record"]["proofs"][0]
+    check(c.post("/api/v1/service/complete", headers=TECH, json={**base, "done_on": time.time() + 10 * 86400, "checklist": [{"item": "x", "ok": True}],
+                                                                  "proofs": [photo()]}).status_code == 422, "future date rejected")
+    ok = c.post("/api/v1/service/complete", headers=TECH, json={**base, "cost": 1000, "proofs": [{"kind": "invoice", "filename": "inv 1.pdf", "mime": "application/pdf", "data": PDF}]})
+    check(ok.status_code == 201, f"paid job with a bill sent for approval -> {ok.status_code} {ok.text[:200] if ok.status_code != 201 else ''}")
+    wo = ok.json()
+    pending_due = next(x for x in c.get("/api/v1/planning").json()["items"] if x["id"] == over["id"])
+    check(pending_due["state"] in ("overdue", "due_soon"), "job stays due until approved")
+    check(c.post(f"/api/v1/approvals/{wo['id']}/approve", headers=SUP).status_code == 403, "supervisor cannot approve a job with a bill")
+    ap = c.post(f"/api/v1/approvals/{wo['id']}/approve")
+    check(ap.status_code == 200, "manager approves")
+    plan_now = next(x for x in c.get("/api/v1/planning").json()["items"] if x["id"] == over["id"])
+    check(plan_now["state"] != "overdue" and plan_now["days_left"] > 20, f"next due moved after approval: {plan_now['days_left']} d")
+    res = {"uid": wo["id"]}
+    pr = next(r for r in c.get("/api/v1/service/records").json() if r["uid"] == wo["id"])["proofs"][0]
     f = c.get(pr["url"])
     check(f.status_code == 200 and f.headers["content-type"] == "application/pdf" and f.content.startswith(b"%PDF"), "proof downloadable")
     check(c.get("/api/v1/proofs/PF-NOPE/file").status_code == 404, "unknown proof 404")
@@ -113,10 +152,10 @@ with TestClient(appmod.app) as c:
     check(any(r["uid"] == res["uid"] and r["proofs"] for r in recs), "record listed with its document")
     check(sum(1 for r in recs if r["proofs"]) >= 4, "sample records with documents seeded")
 
-    # ticket resolution: documents optional
+    # breakdown: work done -> approval (no direct resolve)
     open_t = c.get("/api/v1/tickets?status=open").json()
     print("open tickets", [(t["id"], t["asset_id"], t["source"]) for t in open_t])
-    check(len(open_t) == 1 and open_t[0]["impact"] != "down", "one minor open breakdown")
+    check(len(open_t) == 2 and sum(1 for t in open_t if t["impact"] == "down") == 1, "two open breakdowns: the lift that is down, one minor")
     check(all(t["source"] != "Auto (IoT)" for t in c.get("/api/v1/tickets").json()), "no ticket raised by IoT")
     nt = c.post("/api/v1/tickets", json={"asset_id": "EQ-02", "title": "Display flickering", "impact": "limited", "source": "QR scan"})
     check(nt.status_code == 201, f"raise a ticket {nt.status_code}")
@@ -124,16 +163,16 @@ with TestClient(appmod.app) as c:
     check(all("gateway" not in t["title"].lower() for t in c.get("/api/v1/tickets").json()), "no gateway tickets")
     tk0, tk = open_t[0], open_t[1]
     r1 = c.post(f"/api/v1/tickets/{tk0['id']}/status", json={"status": "resolved", "action_taken": "Fixed"})
-    check(r1.status_code == 200 and r1.json()["status"] == "resolved", "ticket resolved without documents")
-    r2 = c.post(f"/api/v1/tickets/{tk['id']}/status", json={"status": "resolved", "action_taken": "Fixed", "cost": 250,
-                                                              "proofs": [{"kind": "invoice", "filename": "t.pdf", "mime": "application/pdf", "data": PDF}]})
-    check(r2.status_code == 200 and len(r2.json()["proofs"]) == 1 and r2.json()["status"] == "resolved", "ticket resolve with invoice")
-    r3 = c.post(f"/api/v1/tickets/{tk['id']}/status", json={"status": "closed"})
-    check(r3.status_code == 200, "close after resolve keeps documents")
+    check(r1.status_code == 409, "a repair cannot be resolved directly")
+    r2 = c.post("/api/v1/work/submit", headers=TECH, json={"ticket_id": tk["id"], "summary": "Fixed", "cost": 250,
+                                                          "proofs": [{"kind": "invoice", "filename": "t.pdf", "mime": "application/pdf", "data": PDF}]})
+    check(r2.status_code == 201 and len(r2.json()["proofs"]) == 1, "repair sent for approval with its bill")
+    r3 = c.post(f"/api/v1/approvals/{r2.json()['id']}/approve")
+    check(r3.status_code == 200 and c.get(f"/api/v1/tickets/{tk['id']}").json()["status"] == "closed", "approved: repair closed, bill kept")
     n_rows = [r for r in c.get(f"/api/v1/service/records?asset_id={tk['asset_id']}").json() if r["ticket_id"] == tk["id"]]
     check(len(n_rows) == 1 and n_rows[0]["proofs"], "single repair record with the ticket's document")
 
-    # documents uploaded against equipment (tablet): challans, purchase orders
+    # documents uploaded against equipment (shop floor): challans, purchase orders
     up = c.post("/api/v1/equipment/EQ-06/documents", json={"kind": "challan", "ref_no": "DC-1042", "note": "Seal kit delivered",
                                                           "files": [{"filename": "challan.png", "mime": "image/png", "data": PNG}]})
     check(up.status_code == 201 and up.json()[0]["label"] == "Delivery challan" and up.json()[0]["ref_no"] == "DC-1042", f"challan uploaded {up.status_code}")
@@ -167,7 +206,9 @@ import backend.planner as pl  # noqa: E402
 db2 = Database()
 check(db2.one("SELECT COUNT(*) n FROM equipment_reg")["n"] >= 3, "register rows survive re-seed")
 check(db2.one("SELECT COUNT(*) n FROM service_log WHERE source='user'")["n"] == 2, "completed services survive re-seed")
-check(db2.one("SELECT COUNT(*) n FROM proofs WHERE ref_kind='service' AND uploaded_by != 'Demo data'")["n"] == 1, "their document survives")
+check(db2.one("SELECT COUNT(*) n FROM proofs WHERE ref_kind='service' AND uploaded_by != 'Demo data'")["n"] == 2, "their documents survive")
+check(db2.one("SELECT COUNT(*) n FROM work_orders")["n"] >= 2 and db2.one("SELECT COUNT(*) n FROM audit_log")["n"] > 5,
+      "approvals and audit log survive re-seed")
 check(db2.one("SELECT COUNT(*) n FROM proofs WHERE ref_kind='asset' AND uploaded_by != 'Demo data'")["n"] == 2, "uploaded challan and PO survive")
 check(db2.one("SELECT COUNT(*) n FROM service_plans WHERE source='user'")["n"] >= 3, "user plans survive")
 print("document files:", len(carried_files), "temp dir", tmp)

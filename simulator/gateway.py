@@ -32,11 +32,16 @@ from simulator.lift_agent import LiftAgent, Supply  # noqa: E402
 ENDPOINTS = {
     "energy-meter": "/api/v1/telemetry/energy-meter",
     "hydraulic-pressure": "/api/v1/telemetry/hydraulic-pressure",
-    "column-height": "/api/v1/telemetry/column-height",
     "oil-health": "/api/v1/telemetry/oil-health",
     "lock-status": "/api/v1/telemetry/lock-status",
     "phase-monitor": "/api/v1/telemetry/phase-monitor",
     "gateway-heartbeat": "/api/v1/devices/gateway/heartbeat",
+    "nut-gap": "/api/v1/telemetry/nut-gap",
+    "motor-temp": "/api/v1/telemetry/motor-temp",
+    "vibration": "/api/v1/telemetry/vibration",
+    "carriage-height": "/api/v1/telemetry/carriage-height",
+    "reed-switch": "/api/v1/telemetry/reed-switch",
+    "edge-event": "/api/v1/devices/gateway/edge-event",
 }
 STATUS = {"state": "starting", "gateways": len(LIFTS), "streaming": 0, "posts": 0, "errors": 0, "since": time.time()}
 
@@ -63,9 +68,17 @@ async def sync_availability(client, agents, t):
     except Exception:
         return
     faults = set(state.get("_gateway_faults", []))
+    greased = state.get("_greased", {})
+    tests = state.get("_edge_tests", {})
     for a in agents:
         a.set_out_of_service(state.get(a.id) == "down", t)
         a.dead = a.id in faults
+        a.set_greased(greased.get(a.id))
+        tst = tests.get(a.id) or {}
+        if tst.get("sync_mm") is not None:
+            a.extra_sync = float(tst["sync_mm"])
+        if tst.get("current_x") is not None:
+            a.extra_current = float(tst["current_x"])
 
 
 async def upload_backlog(client, agents, t_from, t_to):

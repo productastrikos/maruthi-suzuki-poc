@@ -45,16 +45,29 @@ def _pct(vals, p):
 
 
 def compute_baselines(db, now):
+    """Each lift's own normal: rise time, energy, and the well-greased level of motor current and friction vibration
+    (15th percentile of the daily medians, i.e. the days just after a greasing)."""
     out = {}
     for lid in LIFT_IDS:
-        rows = db.q("SELECT full_rise_s, energy_kwh, column_gap_mm FROM sessions WHERE lift_id=? AND start_ts BETWEEN ? AND ?",
-                    (lid, now - 170 * DAY, now - 60 * DAY))
+        rows = db.q("SELECT start_ts, full_rise_s, energy_kwh, column_gap_mm, raise_current_a, vib_hf_g, vib_rms_g, startup_s "
+                    "FROM sessions WHERE lift_id=? AND start_ts BETWEEN ? AND ?", (lid, now - 170 * DAY, now - 7 * DAY))
         fr = [r["full_rise_s"] for r in rows if r["full_rise_s"]]
         en = [r["energy_kwh"] for r in rows if r["energy_kwh"]]
         gp = [r["column_gap_mm"] for r in rows if r["column_gap_mm"] is not None]
-        if fr:
-            out[lid] = {"full_rise_s": statistics.median(fr), "energy_kwh": statistics.mean(en),
-                        "column_gap_mm": statistics.median(gp)}
+        su = [r["startup_s"] for r in rows if r["startup_s"]]
+
+        def level(col):
+            days = {}
+            for r in rows:
+                if r[col] is not None:
+                    days.setdefault(int(day_start(r["start_ts"])), []).append(r[col])
+            meds = [statistics.median(v) for v in days.values() if len(v) >= 3]
+            return _pct(meds, 0.15) if len(meds) >= 10 else None
+
+        if en:
+            out[lid] = {"full_rise_s": statistics.median(fr) if fr else None, "energy_kwh": statistics.mean(en),
+                        "column_gap_mm": statistics.median(gp) if gp else None, "startup_s": statistics.median(su) if su else None,
+                        "raise_current_a": level("raise_current_a"), "vib_hf_g": level("vib_hf_g"), "vib_rms_g": level("vib_rms_g")}
     db.set_meta("baselines", out)
     return out
 
@@ -67,7 +80,7 @@ class Analytics:
 
     # ------------------------------------------------------------------ helpers
     def open_tickets(self):
-        """Lift breakdowns that take the bay out of service, keyed by lift."""
+        """Lift breakdowns that take the bay out of use, keyed by lift."""
         return {t["asset_id"]: t for t in self.db.q(
             "SELECT * FROM tickets WHERE asset_kind='lift' AND impact='down' AND status NOT IN ('resolved','closed') "
             "ORDER BY opened_at")}
@@ -96,7 +109,7 @@ class Analytics:
         fr = [r["full_rise_s"] for r in rows if r["full_rise_s"]]
         en = [r["energy_kwh"] for r in rows if r["energy_kwh"]]
         gp = [r["column_gap_mm"] for r in rows if r["column_gap_mm"] is not None]
-        rise_dev = (statistics.median(fr) / b["full_rise_s"] - 1) if fr and b else 0.0
+        rise_dev = (statistics.median(fr) / b["full_rise_s"] - 1) if fr and b.get("full_rise_s") else 0.0
         energy_dev = (statistics.mean(en) / b["energy_kwh"] - 1) if en and b else 0.0
         gap90 = _pct(gp, 0.9) or 0.0
         phase_issue = any((lift_id, t) in self.e.active_alerts for t in ("UNDER_VOLTAGE", "PHASE_IMBALANCE", "PHASE_FAULT"))
@@ -158,15 +171,14 @@ class Analytics:
             alerts = self._lift_alerts(lid)
             cond = alerts[0]["severity"] if alerts else "ok"
             S = L.session
-            on_locks_by_pressure = L.pressure is not None and L.pressure < 15 and L.height > 300
             item = {
                 "id": lid, "floor": meta["floor"], "bay": meta["bay"], "status": status, "condition": cond,
                 "top_alert": alerts[0]["title"] if alerts else None,
                 "health": self.health(lid, now)["score"],
-                "height_mm": round(L.height), "motion": L.motion,
+                "motion": L.motion,
                 "on_lift_since": S["start"] if S else None,
                 "est_load_kg": _est_load(S),
-                "locked": (L.lock_left and L.lock_right) or (L.lock_suspect is not None and on_locks_by_pressure),
+                "locked": bool(L.lock_left and L.lock_right),
                 "data_state": self.e.data_state(L, now),
                 "last_packet": L.last_packet,
             }
@@ -325,7 +337,7 @@ class Analytics:
             note = {
                 "not_commissioned": NOT_COMMISSIONED.get((lid, st["key"])),
                 "offline": "No data – gateway not reporting" if self.e.is_offline(L, now) else "No data",
-                "fault": "PT100 probe open circuit" if st["key"] == "oil_health" else f"{(L.height_fault or '').capitalize()} sensor out of range",
+                "fault": "Sensor fault",
                 "suspect": f"{(L.lock_suspect or '').capitalize()} switch not detecting lock",
             }.get(s)
             sensors.append({"key": st["key"], "name": st["name"], "model": st["model"], "endpoint": st["endpoint"],
@@ -339,7 +351,6 @@ class Analytics:
             "health": self.health(lid, now),
             "baseline": b,
             "live": {
-                "height_mm": round(L.height), "left_mm": round(L.h_left), "right_mm": round(L.h_right),
                 "motion": L.motion, "motor_on": L.motor_on,
                 "current_a": round(L.i_avg, 2), "kw": round(L.kw, 2), "pf": L.pf, "hz": L.hz,
                 "kwh_total": round(L.kwh, 2) if L.kwh is not None else None,
@@ -347,7 +358,7 @@ class Analytics:
                 "voltage": L.v, "phase_relay": L.phase_relay, "phase_fault": L.phase_fault,
                 "oil_level_ok": L.oil_level_ok, "oil_temp_c": L.oil_temp, "oil_probe_fault": L.oil_probe_fault,
                 "lock_left": L.lock_left, "lock_right": L.lock_right, "lock_suspect": L.lock_suspect,
-                "height_fault": L.height_fault, "pressure_fitted": (lid, "hydraulic_pressure") not in NOT_COMMISSIONED,
+                "pressure_fitted": (lid, "hydraulic_pressure") not in NOT_COMMISSIONED,
                 "data_state": self.e.data_state(L, now),
                 "session_since": S["start"] if S else None,
                 "est_load_kg": _est_load(S),
@@ -440,7 +451,7 @@ class Analytics:
                 if s == "not_commissioned":
                     note = NOT_COMMISSIONED[(lid, st["key"])]
                 elif s == "fault":
-                    note = "PT100 probe open circuit" if st["key"] == "oil_health" else f"{(L.height_fault or '').capitalize()} sensor < 3.8 mA"
+                    note = "Sensor fault"
                 elif s == "suspect":
                     note = f"{(L.lock_suspect or '').capitalize()} switch misaligned"
                 if note and state != "offline":
@@ -478,6 +489,137 @@ class Analytics:
                    "sensors_reporting": rep, "sensors_commissioned": com, "sensors_total": tot, "sensors_faulty": faulty,
                    "completeness_pct": round(statistics.mean(comp_all), 1) if comp_all else None}
         return {"summary": summary, "gateways": out, "sensor_types": SENSOR_TYPES}
+
+    # ------------------------------------------------------------------ lift monitoring page (two-post lifts)
+    STATUS_LABEL = {"down": "Down", "offline": "No data", "idle": "Idle", "in_use": "Vehicle on lift",
+                    "raising": "Raising", "lowering": "Lowering"}
+
+    def monitoring(self, now=None):
+        """Status, energy and usage of each two-post lift; for a lift that is down, the data behind that status."""
+        import datetime as dt
+        from shared.registry import IST
+        now = now or time.time()
+        tickets = self.open_tickets()
+        t_day = day_start(now)
+        d = dt.datetime.fromtimestamp(now, IST)
+        t_month = dt.datetime(d.year, d.month, 1, tzinfo=IST).timestamp()
+        elapsed_h = max(0.25, min(now, t_day + WORK_END_H * 3600) - (t_day + WORK_START_H * 3600)) / 3600
+        lifts = []
+        for meta in LIFTS:
+            lid = meta["id"]
+            L = self.e.lifts[lid]
+            status = self.lift_status(lid, now, tickets)
+            S = L.session
+            today = self.db.q("SELECT start_ts, end_ts, energy_kwh, peak_current_a FROM sessions WHERE lift_id=? AND start_ts >= ?",
+                              (lid, t_day))
+            e_today = sum(r["energy_kwh"] or 0 for r in today)
+            if S is not None and L.kwh is not None and S.get("kwh0") is not None:
+                e_today += max(0.0, L.kwh - S["kwh0"])
+            on_h = sum(r["end_ts"] - r["start_ts"] for r in today) / 3600 + ((now - S["start"]) / 3600 if S else 0)
+            month = self.db.one("SELECT COUNT(*) n, COALESCE(SUM(energy_kwh), 0) e FROM sessions WHERE lift_id=? AND start_ts >= ?",
+                                (lid, t_month))
+            week = [r["energy_kwh"] for r in self.db.q("SELECT energy_kwh FROM sessions WHERE lift_id=? AND start_ts > ? "
+                                                        "AND energy_kwh IS NOT NULL", (lid, now - 7 * DAY))]
+            kpc = statistics.mean(week) if week else None
+            normal = (self.e.baselines.get(lid) or {}).get("energy_kwh")
+            last_end = self.db.one("SELECT MAX(end_ts) t FROM sessions WHERE lift_id=?", (lid,))["t"]
+            v = L.v or {}
+            item = {
+                "id": lid, "name": f"2-Post Lift {lid}", "make": meta.get("make"), "model": meta.get("model"),
+                "location": meta.get("location") or f"{meta['floor_name']} · Bay {meta['bay']:02d}", "asset_tag": meta["asset_tag"],
+                "status": status, "status_label": self.STATUS_LABEL.get(status, status.replace("_", " ").capitalize()),
+                "since": S["start"] if S else None, "data_state": self.e.data_state(L, now), "last_reading": L.last_packet,
+                "readings": {"v_r": v.get("r"), "v_y": v.get("y"), "v_b": v.get("b"), "current_a": round(L.i_avg, 2),
+                             "kw": round(L.kw, 2), "pf": L.pf, "motor_on": L.motor_on,
+                             "phase_relay": L.phase_relay, "phase_fault": L.phase_fault,
+                             "locks_engaged": bool(L.lock_left and L.lock_right)},
+                "today": {"cycles": len(today) + (1 if S else 0), "on_lift_h": round(on_h, 1),
+                          "utilisation_pct": round(min(100.0, on_h / elapsed_h * 100)) if status != "down" else 0,
+                          "energy_kwh": round(e_today, 2), "energy_cost": round(e_today * TARIFF_PER_KWH),
+                          "peak_current_a": round(max([r["peak_current_a"] or 0 for r in today] + [(S or {}).get("peak_i") or 0]), 1)},
+                "month": {"cycles": month["n"], "energy_kwh": round(month["e"], 1), "energy_cost": round(month["e"] * TARIFF_PER_KWH)},
+                "kwh_per_cycle": round(kpc, 4) if kpc else None, "kwh_per_cycle_normal": round(normal, 4) if normal else None,
+                "kwh_per_cycle_dev_pct": round((kpc / normal - 1) * 100, 1) if kpc and normal else None,
+                "last_cycle_end": last_end,
+            }
+            if status == "down":
+                item["down"] = self._down_explained(lid, dict(tickets[lid]), L, now, last_end)
+                item["since"] = item["down"]["since"]
+            lifts.append(item)
+
+        # daily motor energy per lift, last 14 days
+        t0 = t_day - 13 * DAY
+        daily = {}
+        for r in self.db.q("SELECT lift_id, start_ts, energy_kwh FROM sessions WHERE start_ts >= ?", (t0,)):
+            k = int((day_start(r["start_ts"]) - t0) // DAY)
+            daily.setdefault(k, {}).setdefault(r["lift_id"], 0.0)
+            daily[k][r["lift_id"]] += r["energy_kwh"] or 0
+        days = [{"day": dt.datetime.fromtimestamp(t0 + k * DAY + 43200, IST).strftime("%d %b"), "today": k == 13,
+                 **{lid: round(daily.get(k, {}).get(lid, 0.0), 2) for lid in LIFT_IDS}} for k in range(14)]
+        down = [x for x in lifts if x["status"] == "down"]
+        e_today = sum(x["today"]["energy_kwh"] for x in lifts)
+        e_month = sum(x["month"]["energy_kwh"] for x in lifts)
+        return {
+            "ts": now, "tariff_per_kwh": TARIFF_PER_KWH,
+            "kpis": {"lifts_total": len(lifts), "lifts_down": len(down), "lifts_available": len(lifts) - len(down),
+                     "lifts_in_use": sum(1 for x in lifts if x["status"] in ("in_use", "raising", "lowering")),
+                     "lifts_no_data": sum(1 for x in lifts if x["status"] == "offline"),
+                     "energy_kwh_today": round(e_today, 2), "energy_cost_today": round(e_today * TARIFF_PER_KWH),
+                     "energy_kwh_month": round(e_month, 1), "energy_cost_month": round(e_month * TARIFF_PER_KWH),
+                     "cycles_today": sum(x["today"]["cycles"] for x in lifts),
+                     "downtime_h": sum(x["down"]["downtime_h"] for x in down),
+                     "downtime_cost": sum(x["down"]["downtime_cost"] for x in down)},
+            "lifts": lifts, "daily_energy": days,
+        }
+
+    def _down_explained(self, lid, t, L, now, last_end):
+        """Why the platform shows a lift as down: the breakdown ticket plus the monitoring data that confirms it."""
+        trip = self.db.get_meta("lift_trip") or {}
+        trip = trip if trip.get("lift_id") == lid and trip.get("ticket") == t["id"] else {}
+        since = trip.get("ts") or t["opened_at"]
+        cycles_since = self.db.one("SELECT COUNT(*) n FROM sessions WHERE lift_id=? AND start_ts >= ?", (lid, since))["n"]
+        a = assignee_info(t["assignee_id"]) if t.get("assignee_id") else None
+        v = L.v or {}
+        ev = [{"label": "Breakdown ticket open", "value": f"{t['id']} · {t['title']}", "source": "Breakdown ticket",
+               "detail": f"Reported by {(t.get('reported_by') or 'workshop').lower()} via {'QR tag scan' if t['source'] == 'QR scan' else t['source']}"
+                         f" · impact: out of use", "ts": t["opened_at"], "tone": "bad"}]
+        if trip:
+            vr, vy, vb = trip["v"]
+            ev += [
+                {"label": "Motor stopped mid-lift", "value": "Motor current fell to 0 A while raising", "ts": trip["ts"], "tone": "bad",
+                 "source": "Drive motor (CT)", "detail": "The lift stopped before completing the raise"},
+                {"label": "Supply voltage at the trip", "value": f"R {vr} V · Y {vy} V · B {vb} V", "ts": trip["ts"] - 60, "tone": "bad",
+                 "source": "Drive motor (CT)", "detail": f"R-phase {round((1 - vr / 230) * 100)}% below the 230 V nominal (limit 207 V)"},
+                {"label": "Motor current at the trip", "value": f"{trip['i_r']} A on R-phase", "ts": trip["ts"] - 60, "tone": "bad",
+                 "source": "Drive motor (CT)", "detail": f"{trip['i_normal']} A is normal for the same load"},
+            ]
+        ev += [
+            {"label": "Lift cycles since then", "value": str(cycles_since), "ts": None, "tone": "bad" if cycles_since == 0 else "warn",
+             "source": "Lift cycle records", "detail": f"Last completed cycle ended {_hhmm(last_end)}" if last_end else "No cycle recorded"},
+            {"label": "Motor current now", "value": f"{L.i_avg:.1f} A", "ts": L.last_seen.get("energy_meter"), "tone": "muted",
+             "source": "Drive motor (CT)", "detail": "Motor not running" if not L.motor_on else "Motor running"},
+        ]
+        if L.last_seen.get("phase_monitor"):
+            tripped = L.phase_relay != "HEALTHY"
+            ev.append({"label": "Phase supply now", "value": "Tripped" + (f" – {L.phase_fault.replace('_', ' ').lower()}" if L.phase_fault else "")
+                       if tripped else "Healthy", "ts": L.last_seen.get("phase_monitor"), "tone": "bad" if tripped else "good",
+                       "source": "Drive motor (CT)", "detail": "Supply fault still present" if tripped else "Supply back to normal"})
+        if v.get("r") is not None:
+            low = min(v["r"], v.get("y") or 999, v.get("b") or 999)
+            ev.append({"label": "Supply voltage now", "value": f"R {v['r']:.0f} V · Y {v['y']:.0f} V · B {v['b']:.0f} V",
+                       "ts": L.last_seen.get("energy_meter"), "tone": "bad" if low < 207 else "good",
+                       "source": "Drive motor (CT)", "detail": "Still below the 207 V limit" if low < 207 else "Within limits"})
+        if trip.get("dips"):
+            ev.append({"label": "Early warning", "value": f"{len(trip['dips'])} R-phase voltage dips in the 7 days before",
+                       "ts": trip["dips"][0], "tone": "warn", "source": "Drive motor (CT)",
+                       "detail": f"First on {_hhmm(trip['dips'][0])}; each recovered without a trip"})
+        dh = round(working_overlap_h(since, now), 1)
+        return {"since": since, "ticket": {"id": t["id"], "title": t["title"], "status": t["status"],
+                                           "assignee": a["name"] if a else None, "category": t["category"]},
+                "cause": t.get("root_cause"), "downtime_h": dh, "downtime_cost": round(dh * REVENUE_PER_BAY_HOUR),
+                "rule": "A lift shows as down while it has an open breakdown ticket that takes it out of use. "
+                        "The monitoring data below confirms it: no lift cycles and no motor current since the trip.",
+                "evidence": ev}
 
 
 def _hhmm(ts):

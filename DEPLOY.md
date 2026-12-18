@@ -12,6 +12,10 @@ port only (no subdomain, no nginx block).
 | Backend | FastAPI platform – REST API + `/docs` | **4375** | https://maruthi-api.astrikos.xyz:8443 | `maruthi_be_4375` |
 | Gateway | Lift sensor gateways → posts to backend; status page | **4376** (127.0.0.1 only) | – (internal) | `maruthi_gw_4376` |
 
+The frontend build has two pages: the dashboard at `/` and the shop-floor phone app at **`/app/`**
+(`dist/app/index.html`, e.g. https://maruthi.astrikos.xyz:8443/app/). `serve -s` serves the folder as is; no extra
+rewrite is needed.
+
 Port registry row (append to §6 of the context): `| maruthi | 3375 | 4375 (+4376 internal) | live |`
 
 ## Prerequisites on the server (once)
@@ -130,4 +134,12 @@ cd frontend && npm install && npm run build && cd ..
 pm2 restart maruthi_3375 maruthi_be_4375 maruthi_gw_4376
 ```
 
-Restarting the backend reloads fresh demo history (dates re-anchored to now).
+Restarting the backend reloads fresh demo history (dates re-anchored to now). Signed-in users must sign in again after a
+restart or the 03:00 reset (sessions are part of the demo database). Users, approvals, the audit log, settings and
+published master versions are kept across re-seeds.
+
+No new Python packages are needed (Excel and PDF files are written with the standard library). `npm install` removes
+Leaflet (the tile map is gone). The phone app's camera, QR scanning and "install" need the site on HTTPS.
+
+**India map:** put the Survey of India outline at `frontend/public/maps/india_official.geojson` before building
+(see `frontend/public/maps/README.md`). Without it the landing page shows a region grid instead of a map.

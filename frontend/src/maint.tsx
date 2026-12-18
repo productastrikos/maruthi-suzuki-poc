@@ -4,10 +4,10 @@ import { duration } from './format'
 import { IMail, IMsg, IPhone } from './icons'
 
 export const STATUS_CLS: Record<string, string> = {
-  open: 'b-red', assigned: 'b-blue', in_progress: 'b-amber', waiting_parts: 'b-amber', resolved: 'b-green', closed: 'b-slate',
+  open: 'b-red', assigned: 'b-blue', in_progress: 'b-amber', waiting_parts: 'b-amber', waiting_approval: 'b-blue', resolved: 'b-green', closed: 'b-slate',
 }
 export const STATUS_TXT: Record<string, string> = {
-  open: 'OPEN', assigned: 'ASSIGNED', in_progress: 'IN PROGRESS', waiting_parts: 'WAITING FOR PARTS', resolved: 'RESOLVED', closed: 'CLOSED',
+  open: 'OPEN', assigned: 'ASSIGNED', in_progress: 'IN PROGRESS', waiting_parts: 'WAITING FOR PARTS', waiting_approval: 'WAITING FOR APPROVAL', resolved: 'FIXED', closed: 'CLOSED',
 }
 
 export const TicketStatus = ({ s }: { s: string }) => <span className={`badge ${STATUS_CLS[s] || 'b-slate'}`}>{STATUS_TXT[s] || s}</span>
@@ -17,8 +17,8 @@ export const Priority = ({ p }: { p: string }) => (
 )
 
 export const Impact = ({ i }: { i: string }) =>
-  i === 'down' ? <span className="badge b-red">DOWN</span> : i === 'limited' ? <span className="badge b-amber">LIMITED USE</span>
-    : <span className="badge b-green">RUNNING</span>
+  i === 'down' ? <span className="badge b-red">NOT WORKING</span> : i === 'limited' ? <span className="badge b-amber">WORKING A LITTLE</span>
+    : <span className="badge b-green">OK</span>
 
 export function SlaText({ c, label }: { c: Any; label?: string }) {
   if (!c || c.state === 'unassigned') return <span className="tone-muted">—</span>
@@ -57,7 +57,7 @@ const CATEGORIES = ['Mechanical', 'Pneumatic', 'Electrical', 'Power supply', 'Co
 export function RaiseTicket({ assetId, onClose, onCreated }: { assetId?: string; onClose: () => void; onCreated: (t: Any) => void }) {
   const [assets, setAssets] = useState<Any[]>([])
   const [opts, setOpts] = useState<Any[]>([])
-  const [f, setF] = useState<Any>({ asset_id: assetId || '', category: 'Mechanical', impact: 'down', priority: '', title: '', description: '', reported_by: 'Service advisor', assignee_id: '' })
+  const [f, setF] = useState<Any>({ asset_id: assetId || '', category: 'Mechanical', impact: 'down', priority: '', title: '', description: '', reported_by: '', assignee_id: '' })
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     Promise.all([getJSON('/api/v1/assets'), getJSON('/api/v1/workshop')]).then(([a, w]) => {
@@ -83,7 +83,7 @@ export function RaiseTicket({ assetId, onClose, onCreated }: { assetId?: string;
   }
   const rec = opts.find((o) => o.recommended)
   return (
-    <Modal title="Raise breakdown ticket" sub="Assignee is suggested from the asset's AMC contract" onClose={onClose}
+    <Modal title="Machine not working: raise a breakdown ticket" sub="Assignee is suggested from the machine's AMC contract" onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !f.asset_id || !f.title} onClick={submit}>Raise ticket</button></>}>
       <div className="field"><label>Asset</label>
@@ -105,7 +105,7 @@ export function RaiseTicket({ assetId, onClose, onCreated }: { assetId?: string;
       </div>
       <div className="field"><label>Can it still be used?</label>
         <div className="choice">
-          {[['down', 'No – stopped'], ['limited', 'Limited use'], ['running', 'Yes – working']].map(([v, l]) => (
+          {[['down', 'No – not working'], ['limited', 'Working a little'], ['running', 'Yes – OK']].map(([v, l]) => (
             <button key={v} className={f.impact === v ? 'on' : ''} onClick={() => set('impact', v)}>{l}</button>))}
         </div></div>
       <div className="field-row">
@@ -116,8 +116,8 @@ export function RaiseTicket({ assetId, onClose, onCreated }: { assetId?: string;
           </select>
           {rec && <div className="hint" style={{ marginTop: 4 }}>★ Suggested: {rec.name}{rec.type === 'vendor' ? ' – active AMC on this asset' : ''}</div>}
         </div>
-        <div className="field"><label>Reported by</label>
-          <input value={f.reported_by} onChange={(e) => set('reported_by', e.target.value)} /></div>
+        <div className="field"><label>Reported by (optional; your name is recorded)</label>
+          <input value={f.reported_by} placeholder="e.g. Service advisor" onChange={(e) => set('reported_by', e.target.value)} /></div>
       </div>
     </Modal>
   )

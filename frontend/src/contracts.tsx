@@ -5,7 +5,7 @@ import { ICalendar } from './icons'
 import { notifyChanged } from './flow'
 import { Modal } from './maint'
 
-// AMC / calibration contracts: renewal tracker with 90 / 60 / 30-day reminders (shown under Service dues & planning).
+// AMC / calibration contracts: renewal tracker with 90 / 60 / 30-day reminders (shown under Maintenance due & planning).
 
 export function Stages({ c }: { c: Any }) {
   const sent = new Set((c.reminders || []).map((r: Any) => r.stage))
@@ -21,7 +21,7 @@ export function Stages({ c }: { c: Any }) {
 
 export const DaysLeft = ({ d }: { d: number }) => (
   <span className={`days ${d < 0 ? 'tone-bad' : d <= 30 ? 'tone-bad' : d <= 90 ? 'tone-warn' : 'tone-good'}`}>
-    {d < 0 ? `${-d} d overdue` : `${d} d`}
+    {d < 0 ? `${-d} days late` : `${d} days`}
   </span>
 )
 

@@ -24,7 +24,20 @@ CREATE TABLE IF NOT EXISTS sessions (
     raise_pressure_bar REAL,
     est_load_kg REAL,
     lock_engaged INTEGER,
-    column_gap_mm REAL
+    column_gap_mm REAL,
+    raise_current_a REAL,      -- median motor current while raising (baseline for the current-creep rule)
+    startup_s REAL,            -- time the start-up current takes to settle (belt / chain tension)
+    vib_rms_g REAL,            -- lead-screw vibration RMS while moving (max of the two columns)
+    vib_hf_g REAL,             -- high-frequency band 2-10 kHz (friction / pitting)
+    noise_peaks INTEGER,       -- friction noise spikes during the cycle
+    sync_max_mm REAL,          -- largest left vs right carriage height differential
+    motor_temp_max_c REAL,
+    nut_gap_l_mm REAL,         -- load-nut / safety-nut gap at the resting height
+    nut_gap_r_mm REAL,
+    loaded_s REAL,             -- motor runtime lifting / holding a vehicle
+    unloaded_s REAL,           -- motor runtime with low torque (lowering, empty moves)
+    latch_checks INTEGER,      -- resting heights in this cycle
+    latch_ok INTEGER           -- resting heights where both safety latches were confirmed engaged
 );
 CREATE INDEX IF NOT EXISTS ix_sessions_lift_ts ON sessions(lift_id, start_ts);
 CREATE INDEX IF NOT EXISTS ix_sessions_ts ON sessions(start_ts);
@@ -52,7 +65,8 @@ CREATE TABLE IF NOT EXISTS tickets (
     first_warning_at REAL,
     responded_at REAL,
     resolved_at REAL,
-    escalated_at REAL
+    escalated_at REAL,
+    stop_use INTEGER DEFAULT 0      -- a lift problem that always means "Stop using"
 );
 CREATE INDEX IF NOT EXISTS ix_tickets_asset ON tickets(asset_id, opened_at);
 
@@ -135,7 +149,7 @@ CREATE TABLE IF NOT EXISTS service_plans (
 CREATE INDEX IF NOT EXISTS ix_plans_asset ON service_plans(asset_id);
 
 -- Documents (invoices, delivery challans, purchase orders, service reports, photos, certificates).
--- ref_kind: 'service' (a completed service), 'ticket' (a repair) or 'asset' (filed against an equipment, e.g. from the tablet)
+-- ref_kind: 'service' (a completed service), 'ticket' (a repair) or 'asset' (filed against an equipment, e.g. from the shop-floor screens)
 CREATE TABLE IF NOT EXISTS proofs (
     id TEXT PRIMARY KEY,
     ref_kind TEXT NOT NULL,
@@ -169,6 +183,19 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS ix_alerts_lift ON alerts(lift_id, ts);
 CREATE INDEX IF NOT EXISTS ix_alerts_status ON alerts(status);
 
+-- Edge rules fired on the lift gateway (buzzer / Stop-using alarm), recorded as the gateway reports them
+CREATE TABLE IF NOT EXISTS lift_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lift_id TEXT NOT NULL,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    value REAL,
+    limit_value REAL,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_lift_events ON lift_events(lift_id, ts);
+
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
@@ -192,11 +219,23 @@ class Database:
         """Databases created by older versions lack a few columns."""
         for table, cols in (("service_log", (("uid", "TEXT"), ("plan_id", "TEXT"), ("done_by", "TEXT"), ("notes", "TEXT"),
                                              ("source", "TEXT DEFAULT 'seed'"))),
-                            ("proofs", (("ref_no", "TEXT"), ("note", "TEXT"), ("doc_date", "REAL")))):
+                            ("proofs", (("ref_no", "TEXT"), ("note", "TEXT"), ("doc_date", "REAL"))),
+                            ("tickets", (("stop_use", "INTEGER DEFAULT 0"),)),
+                            ("service_plans", (("owner_id", "TEXT"),)),
+                            ("sessions", (("raise_current_a", "REAL"), ("startup_s", "REAL"), ("vib_rms_g", "REAL"),
+                                          ("vib_hf_g", "REAL"), ("noise_peaks", "INTEGER"), ("sync_max_mm", "REAL"),
+                                          ("motor_temp_max_c", "REAL"), ("nut_gap_l_mm", "REAL"), ("nut_gap_r_mm", "REAL"),
+                                          ("loaded_s", "REAL"), ("unloaded_s", "REAL"), ("latch_checks", "INTEGER"),
+                                          ("latch_ok", "INTEGER")))):
             have = {r["name"] for r in self.q(f"PRAGMA table_info({table})")}
             for col, ddl in cols:
                 if col not in have:
                     self.x(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        # equipment work is "maintenance" (in a dealer workshop "service" means servicing customers' cars)
+        for old, new in (("Planned service", "Planned maintenance"), ("Other service", "Other maintenance")):
+            self.x("UPDATE service_log SET kind=? WHERE kind=?", (new, old))
+        from .governance import ensure_schema          # logins, audit, master lists, approvals (imported late: no cycle)
+        ensure_schema(self)
 
     def q(self, sql, params=()):
         with self.lock:
