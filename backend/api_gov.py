@@ -96,6 +96,14 @@ def invite(request: Request, body: dict = Body(...)):
     return _err(ctx.auth.invite, me(request), body)
 
 
+@router.post("/api/v1/users/{user_id}/deactivate", tags=["Sign in"], summary="Deactivate a personal login (same scope rules as invite)")
+def deactivate_user(request: Request, user_id: str):
+    try:
+        return _err(ctx.auth.deactivate, me(request), user_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
 # ---------------------------------------------------------------- approvals (maker-checker)
 @router.post("/api/v1/work/submit", tags=["Approvals"], status_code=201, summary="Work done: send for approval (evidence required)")
 def submit_work(request: Request, body: dict = Body(...)):
@@ -129,6 +137,14 @@ def work_order(wo_id: str):
 
 
 # ---------------------------------------------------------------- alerts (outlet users only)
+@router.get("/api/v1/escalations", tags=["Alerts"], summary="Escalated items of the outlets in scope (Dealer Admin panel, manager home)")
+def escalations(request: Request):
+    u = me(request)
+    if u["role"] not in ("dealer_admin", "workshop_manager", "supervisor", "network_admin") or not ctx.auth.sees_outlet(u, PILOT_OUTLET):
+        raise HTTPException(403, "Escalations are shown to the outlet's manager and the Dealer Admin")
+    return ctx.wf.escalations(u)
+
+
 @router.get("/api/v1/reminders", tags=["Alerts"], summary="Alerts with owner, state (Sent, Seen, Done) and next step")
 def alerts(request: Request):
     return ctx.wf.alerts(me(request))
@@ -201,8 +217,10 @@ def save_settings(request: Request, body: dict = Body(...)):
 
 
 @router.get("/api/v1/audit", tags=["Settings"], summary="Audit log (network admin)")
-def audit(entity: Optional[str] = None, entity_id: Optional[str] = None, limit: int = Query(500, ge=1, le=5000)):
-    return ctx.auth.audit_rows(entity, entity_id, limit)
+def audit(entity: Optional[str] = None, entity_id: Optional[str] = None, limit: int = Query(500, ge=1, le=5000),
+          sessions: bool = False):
+    """Sign-in / sign-out events are hidden unless sessions=true."""
+    return ctx.auth.audit_rows(entity, entity_id, limit, sessions=sessions)
 
 
 # ---------------------------------------------------------------- plan date-change requests (supervisor asks, manager decides)
@@ -279,6 +297,41 @@ def master_template(blank: bool = False):
                     headers={"Content-Disposition": f'attachment; filename="equipment-master-{"blank" if blank else "current"}.xlsx"'})
 
 
+# prepared "version 2" for the pitch: the live lists plus one new machine type that becomes mandatory for NEXA rural outlets
+DEMO_V2_TYPE = ["AC-RR", "Air conditioning", "AC refrigerant recovery & recharge machine", "R134a|R1234yf", "Normal", "Yes", "No"]
+DEMO_V2_TASKS = [["AC-RR", "Leak test, hoses and recovery filter check", "Inspection", "Monthly", "3", "In-house", "Photo+Checklist"],
+                 ["AC-RR", "Scale and pressure gauge calibration", "Calibration", "Yearly", "30", "Outside company", "Certificate"]]
+DEMO_V2_RULES = {"NEXA_RURAL": "Mandatory:1", "ARENA": "Optional", "NEXA": "Optional", "EXT": "Optional", "RURAL": "Optional"}
+
+
+@router.get("/api/v1/master/demo-v2.xlsx", tags=["Master lists"], summary="Demo: prepared version 2 (live lists + 1 new type, mandatory for NEXA rural)")
+def master_demo_v2():
+    from .xlsx import read_xlsx, write_xlsx
+    wb = read_xlsx(ctx.masters.template_xlsx())
+    code = DEMO_V2_TYPE[0]
+    if not any(r and r[0].upper() == code for r in wb["machine_types"][1:]):
+        wb["machine_types"].append(list(DEMO_V2_TYPE))
+        wb["maintenance_tasks"] += [list(t) for t in DEMO_V2_TASKS]
+        wb["applicability"].append([code] + [DEMO_V2_RULES.get(f, "N/A") for f in wb["applicability"][0][1:]])
+    wb["instructions"].append([f"Prepared version 2 (demo): the live lists plus {DEMO_V2_TYPE[2]} ({code}), mandatory (at least 1) for "
+                               "NEXA rural outlets and optional for ARENA, NEXA, extension and rural workshops."])
+    data = write_xlsx([(name, rows, [140] if name == "instructions" else None) for name, rows in wb.items()])
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": 'attachment; filename="equipment-master-v2-prepared.xlsx"'})
+
+
+@router.get("/api/v1/master/samples", tags=["Master lists"], summary="Dummy equipment lists the network team can upload")
+def master_samples():
+    from .mastersamples import catalogue
+    return catalogue()
+
+
+@router.get("/api/v1/master/sample/{n}.xlsx", tags=["Master lists"], summary="Download a dummy equipment list (current master + one change)")
+def master_sample(n: int):
+    from .mastersamples import SAMPLES, sample_xlsx
+    data = _err(sample_xlsx, ctx.masters, n)
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{SAMPLES[n]["file"]}"'})
+
+
 @router.post("/api/v1/master/upload", tags=["Master lists"], summary="Upload a filled template: validate and preview (nothing is published yet)")
 def master_upload(request: Request, body: dict = Body(...)):
     try:
@@ -289,6 +342,18 @@ def master_upload(request: Request, body: dict = Body(...)):
         raise HTTPException(422, "The file is empty or larger than 8 MB")
     res = _err(ctx.masters.stage_upload, me(request), raw)
     ctx.auth.audit(me(request), "master_upload", res["id"], "state", None, res["state"], f"uploaded ({len(res['errors'])} errors)")
+    # names for the preview (the screen shows names, not codes): live types and formats plus the types in the file
+    import json
+    names = {t["type_code"]: t["name"] for t in ctx.masters.types()}
+    row = ctx.db.one("SELECT data FROM master_uploads WHERE id=?", (res["id"],))
+    parsed = json.loads(row["data"] or "{}") if row else {}
+    names.update({t["type_code"]: t["name"] for t in parsed.get("types") or []})
+    added = set(((res.get("diff") or {}).get("types") or {}).get("added") or [])
+    res["type_names"] = names
+    res["format_names"] = {f["code"]: f["name"] for f in ctx.masters.formats()}
+    res["added_types"] = [{**t, "tasks": [x for x in parsed.get("tasks") or [] if x["type_code"] == t["type_code"]],
+                           "rules": [a for a in parsed.get("applicability") or [] if a["type_code"] == t["type_code"] and a["rule"] != "N/A"]}
+                          for t in parsed.get("types") or [] if t["type_code"] in added]
     return res
 
 
@@ -346,25 +411,40 @@ def _file(data, name, fmt):
     return Response(data, media_type=mt, headers={"Content-Disposition": f'attachment; filename="{name}.{fmt}"'})
 
 
-@router.get("/api/v1/reports/overview.{fmt}", tags=["Reports"], summary="Overview report: all machines in scope (Excel or PDF)")
-def report_overview(request: Request, fmt: str):
-    if fmt not in ("xlsx", "pdf"):
-        raise HTTPException(404, "use .xlsx or .pdf")
-    return _file(reports.overview(ctx.wf, me(request), fmt), f"overview-report-{time.strftime('%Y%m%d')}", fmt)
+def _period(date_from, date_to):
+    try:
+        return reports.period(date_from, date_to)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
-@router.get("/api/v1/reports/machine/{asset_id}.{fmt}", tags=["Reports"], summary="Machine report: history, cost, spend, value")
-def report_machine(request: Request, asset_id: str, fmt: str):
-    if fmt not in ("xlsx", "pdf"):
-        raise HTTPException(404, "use .xlsx or .pdf")
-    data = _err(reports.machine, ctx.wf, me(request), asset_id, fmt)
-    return _file(data, f"machine-report-{re.sub(r'[^A-Za-z0-9-]', '', asset_id)}", fmt)
+@router.get("/api/v1/reports/overview.{fmt}", tags=["Reports"],
+            summary="Overview report: all machines in scope (Excel, PDF or JSON preview); optional outlet and history period")
+def report_overview(request: Request, fmt: str, outlet: Optional[str] = None, date_from: Optional[str] = Query(None, alias="from"),
+                    date_to: Optional[str] = Query(None, alias="to")):
+    if fmt not in ("xlsx", "pdf", "json"):
+        raise HTTPException(404, "use .xlsx, .pdf or .json")
+    per = _period(date_from, date_to)
+    data = _err(reports.overview, ctx.wf, me(request), fmt, outlet=outlet or None, period=per)
+    return data if fmt == "json" else _file(data, f"overview-report-{time.strftime('%Y%m%d')}", fmt)
+
+
+@router.get("/api/v1/reports/machine/{asset_id}.{fmt}", tags=["Reports"],
+            summary="Machine report: history, cost, spend, value (Excel, PDF or JSON preview); optional history period")
+def report_machine(request: Request, asset_id: str, fmt: str, date_from: Optional[str] = Query(None, alias="from"),
+                   date_to: Optional[str] = Query(None, alias="to")):
+    if fmt not in ("xlsx", "pdf", "json"):
+        raise HTTPException(404, "use .xlsx, .pdf or .json")
+    per = _period(date_from, date_to)
+    data = _err(reports.machine, ctx.wf, me(request), asset_id, fmt, period=per)
+    return data if fmt == "json" else _file(data, f"machine-report-{re.sub(r'[^A-Za-z0-9-]', '', asset_id)}", fmt)
 
 
 @router.get("/api/v1/budget", tags=["Reports"], summary="Planned vs actual maintenance cost by quarter (April to March)")
 def budget(request: Request):
     if not ctx.auth.sees_outlet(me(request), PILOT_OUTLET):
-        return {"fy": "", "quarters": [], "lines": [], "assumptions": ["No outlet with recorded costs in your scope."]}
+        return {"fy": "", "quarters": [], "lines": [], "annual": {"planned": 0, "actual": 0, "planned_to_date": 0},
+                "assumptions": ["No outlet with recorded costs in your scope."]}
     return ctx.wf.budget()
 
 

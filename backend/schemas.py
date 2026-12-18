@@ -84,12 +84,87 @@ class PhaseMonitorPayload(Envelope):
     readings: PhaseReadings
 
 
+# ---------- Load-nut / safety-nut gap: inductive proximity sensor on each carriage (4-20 mA) ----------
+class NutGapReadings(BaseModel):
+    gap_l_mm: float = Field(..., description="Left column: gap between load nut and safety nut (mm)")
+    gap_r_mm: float = Field(..., description="Right column (mm)")
+    loaded: bool = Field(False, description="Measured with a vehicle on the arms")
+    height_mm: Optional[float] = Field(None, description="Resting height the reading was taken at")
+
+
+class NutGapPayload(Envelope):
+    model: str = "Inductive proximity sensor 4-20 mA"
+    readings: NutGapReadings
+
+
+# ---------- Motor casing temperature: PT100 RTD per drive motor ----------
+class MotorTempReadings(BaseModel):
+    temp_l_c: float = Field(..., description="Left drive motor casing temperature (°C)")
+    temp_r_c: float = Field(..., description="Right drive motor casing temperature (°C)")
+
+
+class MotorTempPayload(Envelope):
+    model: str = "PT100 RTD + RS485 RTD module"
+    readings: MotorTempReadings
+
+
+# ---------- Lead-screw / bearing vibration + acoustic: tri-axial MEMS accelerometer per column ----------
+class VibrationReadings(BaseModel):
+    rms_l_g: float = Field(..., description="Left column vibration RMS (g)")
+    rms_r_g: float
+    hf_l_g: float = Field(..., description="Left column high-frequency band 2-10 kHz (g): friction / pitting")
+    hf_r_g: float
+    noise_db: float = Field(..., description="Acoustic level near the screws (dB)")
+    noise_peak: bool = Field(False, description="Friction noise spike in this second")
+    motor_on: bool = True
+
+
+class VibrationPayload(Envelope):
+    model: str = "Tri-axial MEMS accelerometer + acoustic sensor"
+    readings: VibrationReadings
+
+
+# ---------- Carriage height: laser time-of-flight per column ----------
+class CarriageHeightReadings(BaseModel):
+    height_l_mm: float
+    height_r_mm: float
+    diff_mm: float = Field(..., description="Left minus right carriage height (mm)")
+
+
+class CarriageHeightPayload(Envelope):
+    model: str = "Laser ToF distance sensor"
+    readings: CarriageHeightReadings
+
+
+# ---------- Home-position reed switch + cycle counter ----------
+class ReedReadings(BaseModel):
+    at_home: bool = Field(..., description="Carriage fully down")
+    cycle_count: int = Field(..., description="Lift cycles counted by the gateway since commissioning")
+
+
+class ReedSwitchPayload(Envelope):
+    model: str = "Magnetic reed switch"
+    readings: ReedReadings
+
+
+# ---------- Edge rule fired on the gateway (buzzer / "Stop using" alarm; the motor circuit is never switched) ----------
+class EdgeEvent(BaseModel):
+    gateway_id: str
+    lift_id: str
+    ts: datetime
+    rule: Literal["SYNC_BUZZER", "SYNC_STOP", "JAM_STOP"]
+    action: Literal["BUZZER", "ALARM_STOP"]
+    value: float = Field(..., description="Measured value that fired the rule (mm or A)")
+    limit: float
+    detail: Optional[str] = None
+
+
 # ---------- Gateway heartbeat ----------
 class GatewayHeartbeat(BaseModel):
     gateway_id: str = Field(..., examples=["GW-GF-L01"])
     lift_id: str
     ts: datetime
-    model: str = "WittelB WIN-GW-4G+RS485"
+    model: str = "ESP32 industrial IoT gateway"
     fw: str = Field(..., examples=["2.4.1"])
     uptime_s: int
     network: Literal["4G", "WiFi", "LAN"] = "4G"
@@ -104,8 +179,8 @@ class GatewayHeartbeat(BaseModel):
 
 # ---------- Store-and-forward backlog ----------
 class BatchRecord(BaseModel):
-    endpoint: Literal["energy-meter", "hydraulic-pressure", "oil-health",
-                      "lock-status", "phase-monitor", "gateway-heartbeat"]
+    endpoint: Literal["energy-meter", "hydraulic-pressure", "oil-health", "lock-status", "phase-monitor", "gateway-heartbeat",
+                      "nut-gap", "motor-temp", "vibration", "carriage-height", "reed-switch", "edge-event"]
     payload: dict
 
 

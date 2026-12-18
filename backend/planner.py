@@ -19,7 +19,7 @@ import sqlite3
 import time
 import zlib
 
-from shared.registry import (EDITABLE_FIELDS, EQUIPMENT, EQUIPMENT_BY_ID, ESCALATION_TO, LIFT_BY_ID, LIFT_EDITABLE, LIFT_IDS,
+from shared.registry import (EDITABLE_FIELDS, EQUIPMENT, EQUIPMENT_BY_ID, ESCALATION_TO, LIFT_BY_ID, LIFT_EDITABLE, LIFT_IDS, LIFT_IOT,
                              RETIRE_FIELDS, TECH_BY_ID, VENDOR_BY_ID, apply_equipment_record, asset_info)
 
 from .analytics import DAY
@@ -48,6 +48,10 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 def day0(ts):
     """Start of the IST day containing ts."""
     return ((ts + IST_OFFSET) // DAY) * DAY - IST_OFFSET
+
+
+def _is_lube(plan_id):
+    return plan_id.startswith("PL-GF-L") and plan_id.endswith("-M")
 
 
 def every_label(days):
@@ -102,8 +106,12 @@ def make_pdf(lines):
 
 # ------------------------------------------------------------------------------------ seed plans
 LIFT_TASKS = [   # key, task, every (days), remind (days before), earliest / latest first-due offset from today
-    ("M", "Lead screws and carriage slides: clean and grease; arm locks and limit switches check", 30, 3, 6, 24),
-    ("Q", "Lifting-nut wear, drive belt tension, anchor-bolt torque and electrical check", 91, 7, 15, 80),
+    # greasing is usage-based with the IoT kit: every 500 lift cycles, or earlier on a friction alert (motor current creep +
+    # high-frequency vibration). The 3-month calendar date is only the fallback. See backend/liftiot.py.
+    ("D", "Pre-use check: arms, pads, safety latches and limit switches", 1, 0, 0, 0),
+    ("M", "Grease lead screws and nuts; check safety latches and limit switches", 90, 7, 0, 0),
+    # twin-motor lift with electronic synchronisation: no synchronising belt or chain to tension
+    ("Q", "Lifting-nut wear, anchor-bolt torque and electrical check", 91, 7, 15, 80),
     ("Y", "Annual load test and safety certificate", 365, 30, 60, 280),
 ]
 
@@ -139,7 +147,12 @@ def seed_plans(db, now):
         r = random.Random(f"plan-{lid}")
         for key, task, every, remind, lo, hi in LIFT_TASKS:
             vendor = "V-05" if key == "Y" else None      # load test and safety certificate by the lift service vendor
-            rows.append((f"PL-{lid}-{key}", lid, task, every, remind, D0 + r.randint(lo, hi) * DAY + 12 * 3600, vendor, "seed"))
+            due = D0 + r.randint(lo, hi) * DAY + 12 * 3600
+            if key == "M":                                # last greasing as in the lift history (LIFT_IOT)
+                due = D0 + (every - LIFT_IOT[lid]["greased_days_ago"][0]) * DAY + 12 * 3600
+            if key == "D":                                # daily pre-use check: done yesterday, due today
+                due = D0 + 9 * 3600
+            rows.append((f"PL-{lid}-{key}", lid, task, every, remind, due, vendor, "seed"))
     for eid, tasks in EQ_PLANS.items():
         for i, (task, every, remind, due_in, vendor) in enumerate(tasks, 1):
             rows.append((f"PL-{eid}-{i}", eid, task, every, remind, D0 + due_in * DAY + 12 * 3600, vendor, "seed"))
@@ -398,7 +411,7 @@ class Planner:
     # ------------------------------------------------------------ equipment list
     def _equipment_items(self, now, only=None, include_retired=False):
         open_t = {}
-        for t in self.db.q("SELECT id, asset_id, title, status, impact, priority FROM tickets WHERE status IN "
+        for t in self.db.q("SELECT id, asset_id, title, status, impact, priority, stop_use FROM tickets WHERE status IN "
                            "('open','assigned','in_progress','waiting_parts')"):
             open_t.setdefault(t["asset_id"], []).append(t)
         plans = {}
@@ -436,7 +449,8 @@ class Planner:
                 "source": e.get("source", "seed"), "retired": bool(e.get("retired")), "retired_reason": e.get("retired_reason", ""),
                 "floor": e.get("floor"), "bay": e.get("bay"),
                 "iot": e["kind"] == "lift", "drilldown": f"#/lift/{e['id']}" if e["kind"] == "lift" else None,
-                "status": ("down" if any(t["impact"] == "down" for t in tk) else
+                # one status, the same words everywhere: OK / Working a little / Not working / Stop using (safety)
+                "status": ("stopped" if any(t.get("stop_use") for t in tk) else "down" if any(t["impact"] == "down" for t in tk) else
                            "stopped" if c and c["kind"] == "Calibration" and c["days_left"] < 0 else "limited" if tk else "running"),
                 "bay_id": e.get("bay_id"), "purchase_date": e.get("purchase_date", ""), "purchase_cost": e.get("purchase_cost"),
                 "type_code": e.get("type_code", ""),
@@ -562,6 +576,7 @@ class Planner:
         proofed = self._proofed()["service"]
         today = day0(now)
         out = []
+        usage_every = 500                                  # lift greasing: every 500 lift cycles (CLOUD_RULES), 91 days at the latest
         for p in plans:
             info = asset_info(p["asset_id"])
             row = LIFT_BY_ID.get(p["asset_id"]) or EQUIPMENT_BY_ID.get(p["asset_id"])
@@ -575,7 +590,11 @@ class Planner:
             out.append({
                 "id": p["id"], "asset_id": p["asset_id"], "asset": {**info, "group": row.get("group") or "Vehicle lifts",
                                                                    "criticality": row.get("criticality", "Medium")},
-                "task": p["task"], "every_days": p["every_days"], "every_label": every_label(p["every_days"]),
+                "task": p["task"], "every_days": p["every_days"],
+                "every_label": (f"Every {usage_every} lift cycles, or {p['every_days']} days at the latest" if _is_lube(p["id"])
+                                else every_label(p["every_days"])),
+                "usage": self._lube_usage(p, lr, usage_every) if _is_lube(p["id"]) else None,
+                "owner": self._owner(p),
                 "remind_days": p["remind_days"], "vendor_id": p["vendor_id"],
                 "vendor": VENDOR_BY_ID[p["vendor_id"]]["name"] if p["vendor_id"] in VENDOR_BY_ID else None,
                 "due": due, "days_left": days_left, "state": state, "rescheduled": bool(p["due_override"]), "source": p["source"],
@@ -585,6 +604,20 @@ class Planner:
                               else {"ts": p["first_due"] - p["every_days"] * DAY, "legacy": True}),
             })
         return out
+
+    def _lube_usage(self, p, lr, every):
+        since = lr["ts"] if lr else p["first_due"] - p["every_days"] * DAY
+        n = self.db.one("SELECT COUNT(*) n FROM sessions WHERE lift_id=? AND start_ts > ?", (p["asset_id"], since))["n"]
+        return {"used": n, "every": every, "unit": "lift cycles"}
+
+    def _owner(self, p):
+        """The named person (or outside company) a task belongs to (REQ010)."""
+        oid = p.get("owner_id") or p["vendor_id"] or ("T-02" if (EQUIPMENT_BY_ID.get(p["asset_id"]) or {}).get("cat_id") == "batt" else "T-01")
+        if oid in VENDOR_BY_ID:
+            v = VENDOR_BY_ID[oid]
+            return {"id": oid, "name": v["name"], "short": v.get("short") or v["name"].split(" ")[0], "kind": "outside"}
+        t = TECH_BY_ID.get(oid) or {"name": oid, "role": ""}
+        return {"id": oid, "name": t["name"], "short": t["name"], "role": t.get("role"), "kind": "in_house"}
 
     def planning(self, now=None):
         now = now or time.time()
@@ -862,14 +895,19 @@ class Planner:
         rem = self.reminders(now)["kpis"]
         week_ago = now - 30 * DAY
         spend = self.db.one("SELECT COALESCE(SUM(cost), 0) s FROM service_log WHERE ts > ? AND kind != 'Contract renewed'", (week_ago,))["s"]
-        lifts_down = sum(1 for i in self._equipment_items(now) if i["kind"] == "lift" and i["status"] == "down")
+        lifts_down = sum(1 for i in self._equipment_items(now) if i["kind"] == "lift" and i["status"] in ("down", "stopped"))
+        split = self.db.one("SELECT SUM(CASE WHEN vendor_id IS NULL OR vendor_id LIKE 'T-%' THEN 1 ELSE 0 END) ih, "
+                            "SUM(CASE WHEN vendor_id IS NOT NULL AND vendor_id NOT LIKE 'T-%' THEN 1 ELSE 0 END) oc, "
+                            "COALESCE(SUM(CASE WHEN vendor_id IS NOT NULL AND vendor_id NOT LIKE 'T-%' THEN cost END), 0) occ "
+                            "FROM service_log WHERE ts > ? AND kind != 'Contract renewed'", (week_ago,))
         return {"register": {"items": eq["items"], "units": eq["units"], "iot": eq["iot"], "down": eq["down"], "lifts_down": lifts_down,
                              "units_down": eq["units_down"], "units_running": eq["units_running"]},
                 "planning": {"overdue": pl["overdue"], "due_soon": pl["due_soon"], "next_30": pl["next_30"], "total": pl["total"]},
                 "alerts": {"critical": rem["critical"], "warning": rem["warning"], "contracts": rem["contracts"]},
                 "completion": {"breakdowns": rem["breakdowns"], "planned": pl["overdue"] + pl["due_soon"],
-                               "completed_30d": pl["completed_30d"], "spend_30d": spend},
-                "documents": self.db.one("SELECT COUNT(*) n FROM proofs")["n"]}
+                               "completed_30d": pl["completed_30d"], "spend_30d": spend,
+                               "in_house_30d": split["ih"] or 0, "outside_30d": split["oc"] or 0, "outside_cost_30d": split["occ"] or 0},
+                "documents": self.db.one("SELECT COUNT(*) n FROM proofs WHERE ref_kind != 'work'")["n"]}   # waiting-for-approval evidence is not on file yet
 
     @staticmethod
     def _ddmmm(ts):

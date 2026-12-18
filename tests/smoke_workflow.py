@@ -59,8 +59,11 @@ with TestClient(appmod.app) as c:
     check({"Breakdown ticket open", "Supply voltage at the trip", "Motor current at the trip", "Lift cycles since then"} <= set(labels),
           "monitoring: down status explained with ticket, voltage, current and cycle data")
     check(all(d["GF-L01"] >= 0 and "GF-L02" in d for d in mon["daily_energy"]) and len(mon["daily_energy"]) == 14, "monitoring: 14 days of energy per lift")
-    check("oil" not in str(mon).lower() and "hydraulic" not in str(mon).lower() and "height" not in str(mon).lower(), "monitoring: nothing about oil, hydraulics or height")
-    check(not any("height" in p for p in c.get("/openapi.json").json()["paths"]), "API docs: no column height endpoint")
+    check(" oil" not in str(mon).lower() and "hydraulic" not in str(mon).lower(), "monitoring: nothing about oil or hydraulics (screw-drive lift)")
+    paths = c.get("/openapi.json").json()["paths"]
+    check(all(p in paths for p in ("/api/v1/telemetry/carriage-height", "/api/v1/telemetry/nut-gap", "/api/v1/telemetry/vibration",
+                                   "/api/v1/telemetry/motor-temp", "/api/v1/telemetry/reed-switch")),
+          "API docs: SME sensor endpoints (carriage height, nut gap, vibration, motor temperature, reed switch)")
     check(not any("oil" in p or "pressure" in p for p in c.get("/openapi.json").json()["paths"]), "API docs: no oil or pressure endpoints")
     names = " ".join(i["name"] for i in r["items"]).lower()
     check(not any(x in names for x in ("paint booth", "ac service station", "screw air compressor")), "removed equipment not listed")
@@ -113,7 +116,9 @@ with TestClient(appmod.app) as c:
     check(rem["kpis"]["critical"] == 1, "only the lift breakdown is critical")
 
     # --- 4 maintenance completion: evidence is mandatory, work is sent for approval
-    overs = [x for x in p["items"] if x["state"] in ("overdue", "due_soon") and x["asset_id"].startswith("EQ-") and not x["vendor_id"]]
+    waiting = {w["plan_id"] for w in c.get("/api/v1/waiting-approval").json()["items"] if w["plan_id"]}   # the storyline seeds two
+    overs = sorted([x for x in p["items"] if x["asset_id"].startswith("EQ-") and not x["vendor_id"] and x["id"] not in waiting],
+                   key=lambda x: x["days_left"])
     over, other = overs[0], overs[1]
     base = {"plan_id": over["id"], "summary": "Done", "done_by_id": "T-01"}
     check(c.post("/api/v1/service/complete", headers=TECH, json={"plan_id": other["id"], "summary": "Done", "done_by_id": "T-01"}).status_code == 422,

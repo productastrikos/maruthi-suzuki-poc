@@ -10,6 +10,7 @@ import random
 import re
 import time
 
+from shared.registry import PILOT_SITE
 from .db import Database
 from .xlsx import read_xlsx, write_xlsx
 
@@ -91,13 +92,13 @@ APPLY = {
     "EXT": {"LIFT-2P": f"{_M}:2", "COMP": f"{_M}:1", "TYRE": "Optional", "BAL": "Optional", "ALIGN": "Optional", "N2": "Optional",
             "BATT": f"{_M}:1", "WRENCH": f"{_M}:1", "OIL": "Optional", "EGA-4G": "Optional"},
     "RURAL": {"LIFT-2P": f"{_M}:1", "COMP": f"{_M}:1", "BATT": f"{_M}:1", "WRENCH": f"{_M}:1", "TYRE": "Optional", "BAL": "Optional",
-              "ALIGN": "Optional", "EGA-4G": "Optional", "N2": "Optional", "OIL": "Optional"},
+              "ALIGN": f"{_M}:1", "EGA-4G": "Optional", "N2": "Optional", "OIL": "Optional"},
     "NEXA": {"LIFT-2P": f"{_M}:2", "LIFT-4P": "Optional", "LIFT-SC": "Optional", "COMP": "Optional", "EGA-4G": f"{_M}:1",
              "ALIGN": f"{_M}:1", "BAL": f"{_M}:1", "TYRE": f"{_M}:1", "N2": f"{_M}:1", "BATT": f"{_M}:1", "WRENCH": f"{_M}:2",
              "OIL": f"{_M}:1"},
     "NEXA_RURAL": {"LIFT-2P": f"{_M}:1", "COMP": f"{_M}:1", "BATT": f"{_M}:1", "WRENCH": f"{_M}:1", "OIL": "Optional"},
     "MASS": {"LIFT-2P": f"{_M}:1", "COMP": f"{_M}:1", "WRENCH": f"{_M}:1", "BATT": "Optional", "TYRE": "Optional", "EGA-4G": "Optional",
-             "ALIGN": "Optional", "BAL": "Optional", "OIL": "Optional", "N2": "Optional"},
+             "ALIGN": f"{_M}:1", "BAL": "Optional", "OIL": "Optional", "N2": "Optional"},
     "SOW": {"BATT": f"{_M}:1", "WRENCH": f"{_M}:1", "OIL": "Optional", "COMP": "Optional"},
     "BOW": {"COMP": f"{_M}:1", "WRENCH": "Optional"},
     "PND": {},
@@ -118,7 +119,7 @@ ROS = [  # id, name, state, region, lat, lng
 ]
 REGIONS = ["North", "South", "East", "West", "Central"]
 PILOT_OUTLETS = [  # locality, lat, lng, format
-    ("Hennur", 13.04, 77.643, "ARENA"), ("Hebbal", 13.035, 77.597, "NEXA"), ("Yeshwanthpur", 13.028, 77.54, "ARENA"),
+    (PILOT_SITE["locality"], PILOT_SITE["lat"], PILOT_SITE["lng"], "ARENA"), ("Hebbal", 13.035, 77.597, "NEXA"), ("Yeshwanthpur", 13.028, 77.54, "ARENA"),
     ("Peenya", 13.03, 77.515, "EXT"), ("Whitefield", 12.969, 77.75, "NEXA"), ("Electronic City", 12.845, 77.66, "ARENA"),
     ("JP Nagar", 12.906, 77.585, "ARENA"), ("Kanakapura Road", 12.878, 77.556, "EXT"), ("Mysore Road", 12.95, 77.5, "ARENA"),
     ("KR Puram", 13.007, 77.696, "NEXA"), ("Yelahanka", 13.1, 77.596, "ARENA"), ("Bommanahalli", 12.9, 77.625, "QUICK"),
@@ -173,8 +174,8 @@ def _rule(r):
 
 def seed_masters(db: Database, now):
     r = random.Random(20261217)
-    db.x("INSERT OR IGNORE INTO master_versions(id, published_at, published_by, notes, source) VALUES(1, ?, 'Seed (demo data)', "
-         "'Illustrative starter lists (demo data). MSIL NDNC to replace with the real lists.', 'seed')", (now - 30 * DAY,))
+    db.x("INSERT OR IGNORE INTO master_versions(id, published_at, published_by, notes, source) VALUES(1, ?, 'Seed', "
+         "'Starter lists. MSIL NDNC to replace with the real lists.', 'seed')", (now - 30 * DAY,))
     db.many("INSERT OR IGNORE INTO outlet_formats(code, version_id, name, note) VALUES(?,1,?,?)", FORMATS)
     db.many("INSERT OR IGNORE INTO bay_types(code, version_id, name) VALUES(?,1,?)", BAY_TYPES)
     db.many("INSERT OR IGNORE INTO machine_types(type_code, version_id, category, name, variants, default_importance, calibration_required, "
@@ -192,10 +193,10 @@ def seed_masters(db: Database, now):
 
     # demo dealer network: the pilot dealer group plus anonymised groups around every RO
     dealers, outlets = [], []
-    dealers.append((PILOT_DEALER, "Dealer Group S-01", "South", "RO-BLR", "Bengaluru"))
+    dealers.append((PILOT_DEALER, PILOT_SITE["dealer"], "South", "RO-BLR", "Bengaluru"))
     for i, (loc, lat, lng, fmt) in enumerate(PILOT_OUTLETS):
         city = loc if loc in ("Mysuru", "Tumakuru") else "Bengaluru"
-        outlets.append((f"{PILOT_DEALER}-{i + 1:02d}", f"Dealer Group S-01 – {loc}", fmt, PILOT_DEALER, "RO-BLR", city, "Karnataka", lat, lng))
+        outlets.append((f"{PILOT_DEALER}-{i + 1:02d}", f"{PILOT_SITE['dealer']} – {loc}", fmt, PILOT_DEALER, "RO-BLR", city, "Karnataka", lat, lng))
     fmt_pool = ["ARENA"] * 8 + ["NEXA"] * 5 + ["EXT"] * 2 + ["RURAL"] * 2 + ["NEXA_RURAL", "MASS", "SOW", "QUICK", "BOW"]
     dn = 1
     for code, name, state, region, rlat, rlng in ROS:
@@ -221,15 +222,19 @@ def seed_masters(db: Database, now):
     for code, _name, fmt, dealer, ro, *_ in outlets:
         if code == PILOT_OUTLET:
             continue
-        bias = {"South": 1, "East": -7, "Central": -4}.get(region_of[ro], 0) + (2 if dealer == PILOT_DEALER else 0)
-        ontime = round(min(99, max(68, 91 + bias / 2 + (r.random() - 0.5) * 18)))
+        # the story: East is behind (~78%), Central a little; MASS and rural formats lag and miss wheel aligners
+        bias = {"South": 2, "East": -26, "Central": -8}.get(region_of[ro], 0) + (2 if dealer == PILOT_DEALER else 0)
+        bias += -22 if fmt in ("MASS", "RURAL") else -8 if fmt == "NEXA_RURAL" else 0
+        ontime = round(min(99, max(62, 92 + bias / 2 + (r.random() - 0.5) * 8)))
         counts = {}
         for t in TYPES:
             rule, q = _rule(APPLY.get(fmt, {}).get(t[0], "N/A"))
             if rule == "Mandatory":
                 n = q + (r.randint(0, 2) if t[0] == "LIFT-2P" else 0)
-                if r.random() < 0.015:
-                    n = max(0, q - 1)            # a few outlets are short of a mandatory machine
+                if t[0] == "ALIGN" and fmt in ("MASS", "RURAL") and r.random() < 0.75:
+                    n = 0                        # MASS and rural outlets mostly have no wheel aligner yet
+                elif r.random() < 0.004:
+                    n = max(0, q - 1)            # a few other outlets are short of a mandatory machine
                 counts[t[0]] = n
             elif rule == "Optional" and r.random() < 0.5:
                 counts[t[0]] = 1 + r.randint(0, 1)
@@ -438,7 +443,6 @@ class Masters:
             ["6. Upload the file under Master lists -> Upload. You will see row-level errors and a preview before anything is published."],
             ["7. A type left out of machine_types is retired: it can no longer be added, but existing machines keep their history."],
             ["Note: MSIL NDNC's 'List of Equipment.xlsx' can be mapped to these columns once its headers are shared."],
-            ["The rows already filled in are illustrative demo data."],
         ], [140])]
         for name in order:
             rows = [heads[name]]

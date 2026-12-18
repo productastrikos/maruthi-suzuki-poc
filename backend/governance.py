@@ -5,7 +5,7 @@ from .auth import SCHEMA as AUTH_SCHEMA, seed_users
 from .masters import SCHEMA as MASTER_SCHEMA, seed_masters
 from .workflow import WO_SCHEMA, plan_meta
 
-COLUMNS = (("proofs", (("captured_in_app", "INTEGER"), ("valid_until", "REAL"))), ("users", (("username", "TEXT"),)),
+COLUMNS = (("audit_log", (("source", "TEXT"),)), ("proofs", (("captured_in_app", "INTEGER"), ("valid_until", "REAL"))), ("users", (("username", "TEXT"),)),
            ("service_plans", (("task_type", "TEXT"), ("evidence", "TEXT"))))
 
 
@@ -35,7 +35,8 @@ def fill_plan_meta(db):
 VERSIONED = ("outlet_formats", "bay_types", "machine_types", "task_templates", "applicability", "outlets")
 EXPORT = {
     "users": "SELECT * FROM users WHERE source='user'",
-    "audit_log": "SELECT * FROM audit_log",
+    # people's actions are kept; the seeded storyline and system (IoT) entries are written fresh by every re-seed
+    "audit_log": "SELECT * FROM audit_log WHERE COALESCE(source, '') NOT IN ('story', 'system')",
     "settings": "SELECT * FROM settings",
     "work_orders": "SELECT * FROM work_orders",
     "alert_acks": "SELECT * FROM alert_acks",

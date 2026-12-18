@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { postJSON, usePoll, type Any } from '../api'
 import { can, useFileUrl, useSession } from '../auth'
-import { DataBadge } from '../components'
 import { dateTimeIST, dateYIST, inr } from '../format'
 import { notifyChanged } from '../flow'
 import { CatIcon, IFile, IReport } from '../icons'
@@ -67,7 +66,7 @@ export default function MachineDetail({ id }: { id: string }) {
         <div className="card-head"><div className="tabs" role="tablist">
           {([['overview', 'Overview'], ['history', `Maintenance history (${d.history.length})`], ['docs', `Documents (${d.documents.length})`], ['activity', 'Activity history']] as const).map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>))}
-        </div><DataBadge /></div>
+        </div></div>
         {tab === 'overview' && (
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', padding: 16 }}>
             <div className="kv" style={{ padding: 0, gridTemplateColumns: '170px 1fr' }}>

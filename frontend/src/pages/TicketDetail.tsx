@@ -43,6 +43,14 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
   const open = !['resolved', 'closed'].includes(t.status)      // waiting_approval is still open work until approved
   const since = (t.resolved_at || t.closed_at || Date.now() / 1000) - t.opened_at
   const c = t.contract
+  const ev: Any[] = t.events ?? []
+  const firstOf = (kinds: string[]) => ev.find((e) => kinds.includes(e.kind))?.ts
+  const steps: [string, number | null | undefined][] = [
+    ['Reported', t.opened_at],
+    ['Seen', t.responded_at ?? firstOf(['in_progress', 'assigned'])],
+    ['Fixed', t.resolved_at ?? firstOf(['waiting_approval', 'resolved'])],
+    ['Approved', t.closed_at ?? (t.status === 'closed' ? firstOf(['closed']) : null)],
+  ]
 
   return (
     <>
@@ -61,6 +69,12 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
               {t.asset.kind === 'lift' ? <a href={SHOW_IOT ? `#/lift/${t.asset_id}` : '#/monitoring'}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
             </div>
             <div className="card-sub">Opened {dateTimeIST(t.opened_at)} by {t.reported_by} · Category {t.category}</div>
+            <ol className="tk-steps">
+              {steps.map(([label, ts], i) => (
+                <li key={label} className={ts ? 'done' : i === steps.findIndex(([, x]) => !x) ? 'now' : ''}>
+                  <b>{label}</b><span>{ts ? dateTimeIST(ts) : t.status === 'waiting_approval' && label === 'Approved' ? 'Waiting for approval' : '–'}</span>
+                </li>))}
+            </ol>
           </div>
           {t.impact === 'down' && (
             <div style={{ textAlign: 'right' }}>

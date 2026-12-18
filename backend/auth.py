@@ -14,18 +14,20 @@ import re
 import secrets
 import time
 
+from shared.registry import PILOT_SITE
+
 from .db import Database
 
 DEMO_OTP = "123456"
 SESSION_TTL = 12 * 3600
 DOWNLOAD_TTL = 600
 PILOT_OUTLET = "S01-01"
-SITE_NAME = os.environ.get("SITE_NAME", "Pilot workshop")      # one constant for the pilot site's name
+SITE_NAME = os.environ.get("SITE_NAME", PILOT_SITE["name"])     # one place for the pilot site's name (shared/registry.py)
 
-ROLES = {
-    "network_admin": {"label": "Network Admin (ND / NDNC)", "level": "MSIL"},
-    "ho_viewer": {"label": "HO, DPM", "level": "MSIL"},
-    "regional_viewer": {"label": "RO, RSM", "level": "MSIL"},
+ROLES = {   # labels are the REQ031 role names; the same name is the role's username on the sign-in page
+    "network_admin": {"label": "Network Admin", "level": "MSIL"},
+    "ho_viewer": {"label": "HO Viewer", "level": "MSIL"},
+    "regional_viewer": {"label": "Regional Viewer", "level": "MSIL"},
     "dealer_admin": {"label": "Dealer Admin", "level": "Dealer"},
     "workshop_manager": {"label": "Workshop Manager", "level": "Outlet"},
     "supervisor": {"label": "Supervisor", "level": "Outlet"},
@@ -53,7 +55,7 @@ PERMS = {
     "settings.write": {"workshop_manager"},
     "reports": {"network_admin", "ho_viewer", "regional_viewer", "dealer_admin", "workshop_manager"},
     "network": {"network_admin", "ho_viewer", "regional_viewer", "dealer_admin"},
-    "workshop.read": {"network_admin", "ho_viewer", "regional_viewer", "dealer_admin", "workshop_manager", "supervisor"},
+    "workshop.read": {"network_admin", "ho_viewer", "regional_viewer", "dealer_admin", "workshop_manager", "supervisor", "technician"},
     "floor": {"workshop_manager", "supervisor", "technician"},
     "docs.add": {"workshop_manager", "supervisor", "technician"},
     "users.invite": {"network_admin", "dealer_admin", "workshop_manager"},
@@ -65,7 +67,7 @@ DEMO_USERS = [   # id, name shown, person, role, phone, email, scope type, scope
     ("U-ND", "Network Admin, ND", "ND network team", "network_admin", None, "nd.admin@msil.demo", "all", None, None, "nd.admin"),
     ("U-DPM", "DPM Service, HO", "DPM Service", "ho_viewer", None, "dpm.service@msil.demo", "all", None, None, "ho.dpm"),
     ("U-RSM", "RSM, RO Bengaluru South", "RSM Bengaluru South", "regional_viewer", None, "rsm.blr@msil.demo", "ro", "RO-BLR", None, "regional.head"),
-    ("U-DA", "Dealer Admin, Dealer Group S-01", "Dealer Admin", "dealer_admin", "+919800000101", "dealer.s01@demo", "dealer", "S01", None, "dealer.admin"),
+    ("U-DA", "Dealer Admin, Kalyani Motors", "Dealer Admin", "dealer_admin", "+919800000101", "dealer.s01@demo", "dealer", "S01", None, "dealer.admin"),
     ("U-WM", f"Works Manager, {SITE_NAME}", "Anil K", "workshop_manager", "+919800000102", None, "outlet", PILOT_OUTLET, "T-04", "works.manager"),
     ("U-SUP", f"Supervisor Vinod R, {SITE_NAME}", "Vinod R", "supervisor", "+919800000103", None, "outlet", PILOT_OUTLET, "T-03", "supervisor"),
     ("U-TECH", f"Technician Suresh M, {SITE_NAME}", "Suresh M", "technician", "+919800000104", None, "outlet", PILOT_OUTLET, "T-01", "technician"),
@@ -109,6 +111,19 @@ def _norm_phone(p):
     return "+" + d if d else ""
 
 
+def _key(v):
+    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+
+
+def _role_for_name(name):
+    """The role whose name (or key) matches what was typed: "Workshop Manager", "workshop manager", "workshop_manager"."""
+    k = _key(name)
+    for role, info in ROLES.items():
+        if k and k in (_key(role), _key(info["label"])):
+            return role
+    return None
+
+
 def seed_users(db: Database, now):
     for uid, name, person, role, phone, email, st, sref, tech, username in DEMO_USERS:
         db.x("INSERT OR IGNORE INTO users(id, name, person, role, phone, email, pw_hash, username, scope_type, scope_ref, tech_id, created_by, "
@@ -148,9 +163,13 @@ class Auth:
         return self._session(u)
 
     def login_password(self, login, password):
-        """Username or email + password."""
+        """Username, email or the role name shown on single sign-on (e.g. "Workshop Manager") + password."""
         v = str(login or "").strip().lower()
         u = self.db.one("SELECT * FROM users WHERE (lower(username)=? OR lower(email)=?) AND active=1", (v, v))
+        if not u:
+            role = _role_for_name(v)
+            if role:
+                u = self.db.one("SELECT * FROM users WHERE role=? AND source='seed' AND active=1 ORDER BY id LIMIT 1", (role,))
         if not u or not _pw_ok(str(password or ""), u["pw_hash"]):
             raise ValueError("Wrong username or password")
         return self._session(u)
@@ -165,7 +184,8 @@ class Auth:
         rows = self.db.q("SELECT * FROM users WHERE source='seed' AND active=1")
         order = [d[0] for d in DEMO_USERS]
         rows.sort(key=lambda r: order.index(r["id"]) if r["id"] in order else 99)
-        return [{**self.public(r), "login": r["email"] or r["phone"], "username": r.get("username"), "phone": r["phone"]} for r in rows]
+        return [{**self.public(r), "login": r["email"] or r["phone"], "username": ROLES[r["role"]]["label"],
+                 "alias": r.get("username"), "phone": r["phone"]} for r in rows]
 
     def logout(self, token):
         self.db.x("DELETE FROM auth_sessions WHERE token_hash=?", (hashlib.sha256(token.encode()).hexdigest(),))
@@ -230,11 +250,77 @@ class Auth:
                 "perms": sorted(p for p, roles in PERMS.items() if u["role"] in roles),
                 "invites": INVITES.get(u["role"], []), "site_name": SITE_NAME, "username": u.get("username")}
 
-    # ------------------------------------------------------------ users (invite)
+    # ------------------------------------------------------------ users (invite, deactivate)
+    def scope_label(self, u):
+        """The user's scope in words: "All India", "RO Bengaluru", "Kalyani Motors", "Kalyani Bannerghatta Road"."""
+        st, ref = u["scope_type"], u["scope_ref"]
+        if st == "all":
+            return "All India"
+        if st == "ro":
+            r = self.db.one("SELECT name FROM regional_offices WHERE code=?", (ref,))
+            return f"RO {r['name']}" if r else "Regional office (not in the master)"
+        if st == "dealer":
+            d = self.db.one("SELECT name FROM dealers WHERE code=?", (ref,))
+            return d["name"] if d else "Dealer (not in the master)"
+        if ref == PILOT_OUTLET:
+            return SITE_NAME
+        o = self.outlet(ref) or {}
+        return o.get("name") or "Outlet (not in the master)"
+
+    def manages(self, user, target):
+        """May `user` deactivate `target`? The same rules as inviting: the Network Admin manages everyone, the Dealer Admin the
+        workshop managers of the dealer's outlets, the workshop manager the supervisors and technicians of the outlet."""
+        if user["role"] == "network_admin":
+            return True
+        return (target["role"] in INVITES.get(user["role"], []) and target["scope_type"] == "outlet"
+                and self.sees_outlet(user, target["scope_ref"]))
+
     def users(self, user):
-        rows = self.db.q("SELECT * FROM users WHERE active=1 ORDER BY role, name")
-        return [self.public(r) for r in rows if user["role"] == "network_admin" or
+        rows = self.db.q("SELECT * FROM users ORDER BY role, name")
+        rows = [r for r in rows if user["role"] == "network_admin" or
                 (r["scope_type"] == "outlet" and self.sees_outlet(user, r["scope_ref"]))]
+        last = {r["entity_id"]: r["ts"] for r in self.db.q(
+            "SELECT entity_id, MAX(ts) ts FROM audit_log WHERE entity='session' AND action='signed in' GROUP BY entity_id")}
+        for r in self.db.q("SELECT user_id, MAX(created_at) ts FROM auth_sessions GROUP BY user_id"):
+            last[r["user_id"]] = max(last.get(r["user_id"]) or 0, r["ts"] or 0) or None
+        names = {r["id"]: r["person"] or r["name"] for r in self.db.q("SELECT id, name, person FROM users")}
+        order = list(ROLES)
+        out = []
+        for r in rows:
+            seen = last.get(r["id"])
+            seed = r.get("source") == "seed"
+            status = "Deactivated" if not r["active"] else "Active" if seed or seen else "Invited"
+            phone = r.get("phone") or ""
+            masked = f"{phone[:-10]} {phone[-10:-8]}••••{phone[-4:]}".strip() if len(phone) >= 12 else phone
+            outlet_login = r["role"] in OUTLET_ROLES
+            is_self = r["id"] == user["id"]
+            out.append({**self.public(r), "active": bool(r["active"]), "status": status, "last_sign_in": seen,
+                        "scope_label": self.scope_label(r), "login_kind": "mobile" if outlet_login else "email",
+                        "login": (masked if outlet_login else r.get("email")) or masked or r.get("email") or "",
+                        "email": r.get("email"), "phone_masked": masked, "protected": seed, "is_self": is_self,
+                        "protected_reason": "Demo account used by the role switch" if seed else None,
+                        "can_deactivate": bool(r["active"]) and not seed and not is_self and self.manages(user, r),
+                        "invited_by": names.get(r.get("created_by")) or ("Seed" if seed else None), "invited_at": r.get("created_at")})
+        out.sort(key=lambda u: (not u["active"], order.index(u["role"]) if u["role"] in order else 99, (u["person"] or u["name"]).lower()))
+        return out
+
+    def deactivate(self, user, uid, now=None):
+        """Deactivate a personal login (never deleted: the audit log keeps the person's history). Sessions end at once."""
+        t = self.db.one("SELECT * FROM users WHERE id=?", (uid,))
+        if not t or not (user["role"] == "network_admin" or (t["scope_type"] == "outlet" and self.sees_outlet(user, t["scope_ref"]))):
+            raise LookupError("user not found")
+        if t["id"] == user["id"]:
+            raise ValueError("You cannot deactivate your own account")
+        if t.get("source") == "seed":
+            raise ValueError("This is a demo account used by the role switch; it cannot be deactivated")
+        if not t["active"]:
+            raise ValueError("This user is already deactivated")
+        if not self.manages(user, t):
+            raise PermissionError(f"Your role cannot deactivate a {ROLES.get(t['role'], {}).get('label', t['role'])}")
+        self.db.x("UPDATE users SET active=0 WHERE id=?", (uid,))
+        self.db.x("DELETE FROM auth_sessions WHERE user_id=?", (uid,))
+        self.audit(user, "user", uid, "active", True, False, action="deactivated", now=now)
+        return next(u for u in self.users(user) if u["id"] == uid)
 
     def invite(self, user, body, now=None):
         now = now or time.time()
@@ -244,18 +330,35 @@ class Auth:
         name = str(body.get("name") or "").strip()
         if not name or len(name) > 80:
             raise ValueError("name is required")
+        # outlet staff sign in with their mobile number (OTP); MSIL and dealer users with their email
         phone = _norm_phone(body.get("phone"))
-        email = str(body.get("email") or "").strip() or None
-        if role in OUTLET_ROLES + ("dealer_admin",) and len(phone) < 12:
-            raise ValueError("a 10-digit mobile number is required")
+        email = str(body.get("email") or "").strip().lower() or None
+        if role in OUTLET_ROLES:
+            if len(phone) != 13 or not phone.startswith("+91"):
+                raise ValueError("a 10-digit mobile number is required")
+            email = None
+        else:
+            if not email or len(email) > 120 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+                raise ValueError("a valid email address is required")
+            if self.db.one("SELECT id FROM users WHERE lower(email)=?", (email,)):
+                raise ValueError("this email already has an account")
+            phone = phone if len(phone) == 13 else ""
         if phone and self.db.one("SELECT id FROM users WHERE phone=?", (phone,)):
             raise ValueError("this mobile number already has an account")
         if role in OUTLET_ROLES:
             st, sref = "outlet", user["scope_ref"] if user["scope_type"] == "outlet" else body.get("outlet") or PILOT_OUTLET
+            if not self.outlet(sref):
+                raise ValueError("unknown outlet")
+            if not self.sees_outlet(user, sref):
+                raise PermissionError("This outlet is outside your scope")
         elif role == "dealer_admin":
             st, sref = "dealer", body.get("dealer") or "S01"
+            if not self.db.one("SELECT code FROM dealers WHERE code=?", (sref,)):
+                raise ValueError("choose a dealer from the master")
         elif role == "regional_viewer":
             st, sref = "ro", body.get("ro") or "RO-BLR"
+            if not self.db.one("SELECT code FROM regional_offices WHERE code=?", (sref,)):
+                raise ValueError("choose a regional office from the master")
         else:
             st, sref = "all", None
         uid = "U-" + secrets.token_hex(3).upper()
@@ -284,8 +387,10 @@ class Auth:
             if (before or {}).get(k) != (after or {}).get(k):
                 self.audit(user, entity, entity_id, k, (before or {}).get(k), (after or {}).get(k), action, now)
 
-    def audit_rows(self, entity=None, entity_id=None, limit=500):
+    def audit_rows(self, entity=None, entity_id=None, limit=500, sessions=True):
         sql, p = "SELECT * FROM audit_log WHERE 1=1", []
+        if not sessions:
+            sql += " AND entity != 'session'"
         if entity:
             sql += " AND entity=?"
             p.append(entity)
@@ -294,7 +399,10 @@ class Auth:
             p.append(entity_id)
         sql += " ORDER BY ts DESC, id DESC LIMIT ?"
         p.append(limit)
-        return self.db.q(sql, p)
+        rows = self.db.q(sql, p)
+        for r in rows:
+            r["role_label"] = ROLES.get(r.get("role") or "", {}).get("label") or ("System" if r.get("role") == "system" else r.get("role"))
+        return rows
 
 
 # ------------------------------------------------------------ settings (alert triggers, depreciation, AMC price ...)

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
+import { StatusChip } from '../status'
 import { usePoll, type Any } from '../api'
-import { DataBadge, KpiCard } from '../components'
+import { KpiCard } from '../components'
 import { can, useFileUrl, useSession } from '../auth'
 import { dateYIST, dateTimeIST, duration, inr, inrShort } from '../format'
 import { IFile, IRupee, ITicket, IWrench } from '../icons'
@@ -11,13 +12,15 @@ const KIND_TONE: Record<string, string> = { 'Breakdown repair': 'b-red', 'Planne
 const DOC_TONE: Record<string, string> = { challan: 'b-purple', po: 'b-blue', invoice: 'b-green' }
 const ATTACHED: Record<string, string> = { asset: 'Uploaded', service: 'Maintenance record', ticket: 'Repair ticket' }
 
-type Tab = 'awaiting' | 'done' | 'docs'
+type Tab = 'awaiting' | 'approval' | 'done' | 'docs'
 
 export default function ServiceRecords() {
   const me = useSession()
   const file = useFileUrl()
   const initial = (new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab') as Tab) || 'awaiting'
-  const [tab, setTab] = useState<Tab>(['awaiting', 'done', 'docs'].includes(initial) ? initial : 'awaiting')
+  const [tab, setTab] = useState<Tab>(['awaiting', 'approval', 'done', 'docs'].includes(initial) ? initial : 'awaiting')
+  const waiting = usePoll<Any>('/api/v1/waiting-approval', 15000)
+  const wItems: Any[] = waiting.data?.items ?? []
   const awaiting = usePoll<Any>('/api/v1/service/awaiting', 15000)
   const records = usePoll<Any[]>('/api/v1/service/records?limit=400', 15000)
   const docs = usePoll<Any[]>('/api/v1/documents?limit=400', 15000)
@@ -57,7 +60,9 @@ export default function ServiceRecords() {
             status={s.breakdowns + s.planned ? { text: 'OPEN WORK', tone: 'warn' } : { text: 'ALL CLOSED', tone: 'good' }} />
           <KpiCard icon={<IWrench />} title="Completed · 30 days" value={s.completed_30d} subs={[{ lbl: 'Records', val: recs.length }, { lbl: 'Next due', val: 'auto-updated' }]}
             status={{ text: 'UPDATED ON SAVE', tone: 'muted' }} />
-          <KpiCard icon={<IRupee />} title="Maintenance spend · 30 days" value={inrShort(s.spend_30d)} subs={[{ lbl: 'Repairs + maintenance', val: 'approved work' }, { lbl: 'Note', val: 'in-house jobs have no cost' }]} status={{ text: 'AS RECORDED', tone: 'muted' }} />
+          <KpiCard icon={<IRupee />} title="Who did the work · 30 days" value={<>{s.in_house_30d}<small> in-house</small></>}
+            subs={[{ lbl: 'Vendors', val: `${s.outside_30d} jobs` }, { lbl: 'Vendor spend', val: inrShort(s.outside_cost_30d) }]}
+            status={{ text: wItems.length ? `${wItems.length} WAITING FOR APPROVAL` : 'APPROVED WORK', tone: wItems.length ? 'warn' : 'muted' }} />
           <KpiCard icon={<IFile />} title="Documents on File" value={allDocs.length}
             subs={[{ lbl: 'Challans / POs', val: nDocs(['challan', 'po']) }, { lbl: 'Invoices', val: nDocs(['invoice']) }]}
             status={{ text: 'DASHBOARD + SHOP FLOOR', tone: 'muted' }} />
@@ -67,9 +72,10 @@ export default function ServiceRecords() {
       <div className="card">
         <div className="card-head">
           <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={tab === 'awaiting'} className={`tab ${tab === 'awaiting' ? 'active' : ''}`} onClick={() => setTab('awaiting')}>Awaiting completion ({breakdowns.length + planned.length})</button>
+            <button role="tab" aria-selected={tab === 'awaiting'} className={`tab ${tab === 'awaiting' ? 'active' : ''}`} onClick={() => setTab('awaiting')}>Open work ({breakdowns.filter((t) => t.status !== 'waiting_approval').length + planned.length})</button>
+            <button role="tab" aria-selected={tab === 'approval'} className={`tab ${tab === 'approval' ? 'active' : ''}`} onClick={() => setTab('approval')}>Waiting for approval ({wItems.length})</button>
             <button role="tab" aria-selected={tab === 'done'} className={`tab ${tab === 'done' ? 'active' : ''}`} onClick={() => setTab('done')}>Completed ({recs.length})</button>
-            <DataBadge />
+            
             <button role="tab" aria-selected={tab === 'docs'} className={`tab ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>Documents ({allDocs.length})</button>
           </div>
           {tab === 'done' && (
@@ -104,7 +110,7 @@ export default function ServiceRecords() {
                       <td><TicketStatus s={t.status} /></td>
                       <td>{t.sla.assignee ? t.sla.assignee.name : <span className="badge b-red">UNASSIGNED</span>}</td>
                       <td className="num">{duration(t.age_s)}</td>
-                      <td><div className="row-actions">{t.status === 'waiting_approval' ? <a className="btn btn-sm" href="#/approvals">Waiting for approval</a>
+                      <td><div className="row-actions">{t.status === 'waiting_approval' ? <button className="btn btn-sm" onClick={() => setTab('approval')}>Waiting for approval</button>
                         : can(me, 'work.do') && <button className="btn btn-sm btn-primary" onClick={() => setResolving(t)}>Send for approval</button>}
                         <a className="btn btn-sm" href={`#/ticket/${t.id}`}>Open</a></div></td>
                     </tr>))}
@@ -129,6 +135,25 @@ export default function ServiceRecords() {
               </table>
               {awaiting.data && !planned.length && <div className="empty">Nothing late or due soon.</div>}
             </div>
+          </div>
+        )}
+
+        {tab === 'approval' && (
+          <div className="table-wrap" style={{ padding: '4px 0 10px' }}>
+            <table className="t">
+              <thead><tr><th>Machine</th><th>Work</th><th>Done by</th><th>Evidence</th><th>Waiting</th><th>Who approves</th><th></th></tr></thead>
+              <tbody>{wItems.map((w) => (
+                <tr key={w.id}>
+                  <td><b>{w.asset.name}</b><div className="card-sub">{w.ticket_id ? `Repair · ${w.ticket_id}` : 'Planned maintenance'}</div></td>
+                  <td style={{ maxWidth: 360 }}>{w.task ?? w.problem}{w.cost ? <div className="card-sub">Bill {inrShort(w.cost)}</div> : null}</td>
+                  <td>{w.done_by}<div className="card-sub">sent by {w.submitted_by_name}</div></td>
+                  <td>{w.evidence.map((e: string, i: number) => <span key={i} className="chip">{e === 'photo' ? 'Photo (in-app)' : e === 'invoice' ? 'Bill' : e}</span>)}</td>
+                  <td><StatusChip kind={w.late ? 'late' : 'waiting'} text={`${w.waiting_h} h`} /></td>
+                  <td className="card-sub">{w.approver}</td>
+                  <td>{can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href={`#/approvals?id=${w.id}`}>Open</a>}</td>
+                </tr>))}</tbody>
+            </table>
+            {waiting.data && !wItems.length && <div className="empty">Nothing is waiting for approval.</div>}
           </div>
         )}
 

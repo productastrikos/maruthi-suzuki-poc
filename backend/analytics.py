@@ -45,16 +45,29 @@ def _pct(vals, p):
 
 
 def compute_baselines(db, now):
+    """Each lift's own normal: rise time, energy, and the well-greased level of motor current and friction vibration
+    (15th percentile of the daily medians, i.e. the days just after a greasing)."""
     out = {}
     for lid in LIFT_IDS:
-        rows = db.q("SELECT full_rise_s, energy_kwh, column_gap_mm FROM sessions WHERE lift_id=? AND start_ts BETWEEN ? AND ?",
-                    (lid, now - 170 * DAY, now - 60 * DAY))
+        rows = db.q("SELECT start_ts, full_rise_s, energy_kwh, column_gap_mm, raise_current_a, vib_hf_g, vib_rms_g, startup_s "
+                    "FROM sessions WHERE lift_id=? AND start_ts BETWEEN ? AND ?", (lid, now - 170 * DAY, now - 7 * DAY))
         fr = [r["full_rise_s"] for r in rows if r["full_rise_s"]]
         en = [r["energy_kwh"] for r in rows if r["energy_kwh"]]
         gp = [r["column_gap_mm"] for r in rows if r["column_gap_mm"] is not None]
+        su = [r["startup_s"] for r in rows if r["startup_s"]]
+
+        def level(col):
+            days = {}
+            for r in rows:
+                if r[col] is not None:
+                    days.setdefault(int(day_start(r["start_ts"])), []).append(r[col])
+            meds = [statistics.median(v) for v in days.values() if len(v) >= 3]
+            return _pct(meds, 0.15) if len(meds) >= 10 else None
+
         if en:
             out[lid] = {"full_rise_s": statistics.median(fr) if fr else None, "energy_kwh": statistics.mean(en),
-                        "column_gap_mm": statistics.median(gp) if gp else None}
+                        "column_gap_mm": statistics.median(gp) if gp else None, "startup_s": statistics.median(su) if su else None,
+                        "raise_current_a": level("raise_current_a"), "vib_hf_g": level("vib_hf_g"), "vib_rms_g": level("vib_rms_g")}
     db.set_meta("baselines", out)
     return out
 
@@ -574,31 +587,31 @@ class Analytics:
             vr, vy, vb = trip["v"]
             ev += [
                 {"label": "Motor stopped mid-lift", "value": "Motor current fell to 0 A while raising", "ts": trip["ts"], "tone": "bad",
-                 "source": "Energy meter", "detail": "The lift stopped before completing the raise"},
+                 "source": "Drive motor (CT)", "detail": "The lift stopped before completing the raise"},
                 {"label": "Supply voltage at the trip", "value": f"R {vr} V · Y {vy} V · B {vb} V", "ts": trip["ts"] - 60, "tone": "bad",
-                 "source": "Energy meter", "detail": f"R-phase {round((1 - vr / 230) * 100)}% below the 230 V nominal (limit 207 V)"},
+                 "source": "Drive motor (CT)", "detail": f"R-phase {round((1 - vr / 230) * 100)}% below the 230 V nominal (limit 207 V)"},
                 {"label": "Motor current at the trip", "value": f"{trip['i_r']} A on R-phase", "ts": trip["ts"] - 60, "tone": "bad",
-                 "source": "Energy meter (current transformers)", "detail": f"{trip['i_normal']} A is normal for the same load"},
+                 "source": "Drive motor (CT)", "detail": f"{trip['i_normal']} A is normal for the same load"},
             ]
         ev += [
             {"label": "Lift cycles since then", "value": str(cycles_since), "ts": None, "tone": "bad" if cycles_since == 0 else "warn",
              "source": "Lift cycle records", "detail": f"Last completed cycle ended {_hhmm(last_end)}" if last_end else "No cycle recorded"},
             {"label": "Motor current now", "value": f"{L.i_avg:.1f} A", "ts": L.last_seen.get("energy_meter"), "tone": "muted",
-             "source": "Energy meter", "detail": "Motor not running" if not L.motor_on else "Motor running"},
+             "source": "Drive motor (CT)", "detail": "Motor not running" if not L.motor_on else "Motor running"},
         ]
         if L.last_seen.get("phase_monitor"):
             tripped = L.phase_relay != "HEALTHY"
-            ev.append({"label": "Phase monitor now", "value": "Tripped" + (f" – {L.phase_fault.replace('_', ' ').lower()}" if L.phase_fault else "")
+            ev.append({"label": "Phase supply now", "value": "Tripped" + (f" – {L.phase_fault.replace('_', ' ').lower()}" if L.phase_fault else "")
                        if tripped else "Healthy", "ts": L.last_seen.get("phase_monitor"), "tone": "bad" if tripped else "good",
-                       "source": "Phase monitor relay", "detail": "Supply fault still present" if tripped else "Supply back to normal"})
+                       "source": "Drive motor (CT)", "detail": "Supply fault still present" if tripped else "Supply back to normal"})
         if v.get("r") is not None:
             low = min(v["r"], v.get("y") or 999, v.get("b") or 999)
             ev.append({"label": "Supply voltage now", "value": f"R {v['r']:.0f} V · Y {v['y']:.0f} V · B {v['b']:.0f} V",
                        "ts": L.last_seen.get("energy_meter"), "tone": "bad" if low < 207 else "good",
-                       "source": "Energy meter", "detail": "Still below the 207 V limit" if low < 207 else "Within limits"})
+                       "source": "Drive motor (CT)", "detail": "Still below the 207 V limit" if low < 207 else "Within limits"})
         if trip.get("dips"):
             ev.append({"label": "Early warning", "value": f"{len(trip['dips'])} R-phase voltage dips in the 7 days before",
-                       "ts": trip["dips"][0], "tone": "warn", "source": "Energy meter",
+                       "ts": trip["dips"][0], "tone": "warn", "source": "Drive motor (CT)",
                        "detail": f"First on {_hhmm(trip['dips'][0])}; each recovered without a trip"})
         dh = round(working_overlap_h(since, now), 1)
         return {"since": since, "ticket": {"id": t["id"], "title": t["title"], "status": t["status"],

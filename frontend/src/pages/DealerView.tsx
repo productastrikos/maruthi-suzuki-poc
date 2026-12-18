@@ -2,7 +2,7 @@
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useState } from 'react'
 import { usePoll, type Any } from '../api'
-import { DataBadge, KpiCard } from '../components'
+import { KpiCard } from '../components'
 import IndiaMap, { onTimeColor } from '../geo/IndiaMap'
 import { IActivity, IAlert, IGauge, IGrid } from '../icons'
 import { num } from '../format'
@@ -19,7 +19,6 @@ export default function DealerView({ dealerId }: { dealerId: string }) {
     <>
       <div className="page-head">
         <div><h2>{name}</h2><div className="sub">Parent dealer · RO {s.outlets[0].ro_name} · {s.count} outlets · machine maintenance across all outlets</div></div>
-        <span className="badge b-amber" style={{ fontSize: 12, padding: '5px 10px' }}>DEMO NETWORK: ILLUSTRATIVE DATA</span>
       </div>
       <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
         <KpiCard icon={<IGrid />} title="Outlets" value={s.count} subs={[{ lbl: 'Machines', val: s.outlets.reduce((a: number, o: Any) => a + o.machines, 0) }]} status={{ text: 'IN YOUR SCOPE', tone: 'muted' }} />
@@ -35,7 +34,7 @@ export default function DealerView({ dealerId }: { dealerId: string }) {
             {picked.pilot && <a className="btn btn-sm btn-primary" href="#/equipment" style={{ marginTop: 6 }}>Open outlet</a>}</div>}
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">On-time maintenance by outlet</div><div className="card-sub">Jobs done on or before the due date · last 90 days</div></div><DataBadge /></div>
+          <div className="card-head"><div><div className="card-title">On-time maintenance by outlet</div><div className="card-sub">Jobs done on or before the due date · last 90 days</div></div></div>
           <div style={{ height: 430, padding: '8px 12px 8px 4px' }}>
             <ResponsiveContainer>
               <BarChart data={chart} layout="vertical" margin={{ left: 20, right: 36 }}>
@@ -52,7 +51,7 @@ export default function DealerView({ dealerId }: { dealerId: string }) {
         </div>
       </div>
       <div className="card">
-        <div className="card-head"><div><div className="card-title">Outlets</div><div className="card-sub">Open the pilot outlet's machine register</div></div><DataBadge /></div>
+        <div className="card-head"><div><div className="card-title">Outlets</div><div className="card-sub">Open the pilot outlet's machine register</div></div></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
             <thead><tr><th>Outlet</th><th>Format</th><th className="num">Machines</th><th>On-time</th><th className="num">Availability</th><th className="num">Late</th><th className="num">Not working</th><th></th></tr></thead>

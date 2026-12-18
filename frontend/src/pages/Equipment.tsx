@@ -2,12 +2,11 @@ import { useMemo, useState } from 'react'
 import { getJSON, usePoll, type Any } from '../api'
 import { KpiCard } from '../components'
 import { SHOW_IOT } from '../config'
-import { dateYIST } from '../format'
+import { dateYIST, inr } from '../format'
 import { CatIcon, IAlert, IGrid, ILift, IPaperclip, IPlus, IShield, IWrench } from '../icons'
 import { RaiseTicket } from '../maint'
 import { CompleteServiceModal, DueBadge } from '../serviceUi'
 import { StatusChip, machineStatus, DESK_WORDS } from '../status'
-import { DataBadge } from '../components'
 import { GROUPS } from '../data/master'
 import { EditEquipmentModal, RegisterEquipmentModal } from './EquipmentForm'
 
@@ -40,7 +39,6 @@ export default function Equipment({ readOnly = false, overview = null }: { readO
   const list = usePoll<Any>(`/api/v1/equipment?include_retired=${showRemoved}`, 10000)
   const [group, setGroup] = useState('')
   const [q, setQ] = useState('')
-  const [open, setOpen] = useState(false)               // lifts expanded
   const [registering, setRegistering] = useState(false)
   const [editing, setEditing] = useState<Any>(null)
   const [completing, setCompleting] = useState<Any>(null)
@@ -48,10 +46,7 @@ export default function Equipment({ readOnly = false, overview = null }: { readO
   const items: Any[] = useMemo(() => list.data?.items ?? [], [list.data])
   const k = list.data?.kpis
 
-  const lifts = items.filter((i) => i.iot)
   const liveState = (id: string) => (SHOW_IOT ? overview?.lifts?.find((l: Any) => l.id === id) : null)
-  const liftMakes = [...new Set(lifts.map((i) => i.make).filter(Boolean))].join(' / ')
-  const liftFloors = [...new Set(lifts.map((i) => String(i.location || '').split(' · ')[0]).filter(Boolean))].join(' & ')
 
   const startComplete = async (item: Any) => {
     const plans: Any[] = await getJSON(`/api/v1/equipment/${item.id}/plans`)
@@ -59,18 +54,10 @@ export default function Equipment({ readOnly = false, overview = null }: { readO
     setCompleting({ item, plans: sorted, plan: sorted[0] ?? null })
   }
 
-  const visible = items.filter((i) => !i.iot && (!group || i.group === group) && matches(i, q) && (showRemoved || !i.retired))
-  const liftsShown = (!group || group === 'Vehicle lifts') && lifts.filter((i) => matches(i, q))
+  // one row per machine, lifts included (each lift has its own serial and last maintenance)
+  const visible = items.filter((i) => (!group || i.group === group) && matches(i, q) && (showRemoved || !i.retired))
   const allGroups = [...GROUPS, ...new Set(items.map((i) => i.group).filter((g) => g && !GROUPS.includes(g)))]
-  const groups = allGroups.filter((g) => visible.some((i) => i.group === g) || (g === 'Vehicle lifts' && liftsShown && liftsShown.length))
-
-  const liftSummary = (() => {
-    const down = lifts.filter((i) => i.status === 'down').length
-    const overdue = lifts.reduce((s, i) => s + i.plan.overdue, 0)
-    const soon = lifts.reduce((s, i) => s + i.plan.due_soon, 0)
-    const next = lifts.map((i) => i.plan.next).filter(Boolean).sort((a: Any, b: Any) => a.due - b.due)[0]
-    return { down, overdue, soon, next }
-  })()
+  const groups = allGroups.filter((g) => visible.some((i) => i.group === g))
 
   const actions = (i: Any) => (readOnly ? <a className="btn btn-sm" href={`#/machine/${i.id}`}>Open</a> : (
     <div className="row-actions">
@@ -96,8 +83,8 @@ export default function Equipment({ readOnly = false, overview = null }: { readO
             <KpiCard icon={<IGrid />} title="Registered machines" value={k.items} unit="types"
               subs={[{ lbl: 'Units', val: k.units }, { lbl: 'Under AMC', val: k.with_amc }]} status={{ text: 'ALL LISTED', tone: 'muted' }} />
             <KpiCard icon={<IWrench />} title="Running" value={<>{k.units_running}<small>/ {k.units} units</small></>}
-              subs={[{ lbl: 'Limited use', val: k.units_limited }, { lbl: 'Down', val: k.units_down }]}
-              status={k.units_down ? { text: `${k.units_down} UNDER REPAIR`, tone: 'bad' } : k.units_limited ? { text: 'LIMITED USE', tone: 'warn' } : { text: 'ALL RUNNING', tone: 'good' }} link="#/service" />
+              subs={[{ lbl: 'Working a little', val: k.units_limited }, { lbl: 'Not working', val: k.units_down }]}
+              status={k.units_down ? { text: `${k.units_down} NOT WORKING`, tone: 'bad' } : k.units_limited ? { text: 'WORKING A LITTLE', tone: 'warn' } : { text: 'ALL OK', tone: 'good' }} link="#/service" />
             <KpiCard icon={<IAlert />} title="Maintenance Due" value={k.overdue + k.due_soon}
               subs={[{ lbl: 'Late', val: k.overdue }, { lbl: 'Due soon', val: k.due_soon }]}
               status={k.overdue ? { text: 'LATE JOBS', tone: 'bad' } : k.due_soon ? { text: 'DUE SOON', tone: 'warn' } : { text: 'UP TO DATE', tone: 'good' }} link="#/planning" />
@@ -110,7 +97,7 @@ export default function Equipment({ readOnly = false, overview = null }: { readO
               <div><div className="card-title">All machines</div><div className="card-sub">{readOnly ? 'Open a machine for its history, value and activity' : 'Work done, edit details or report a machine not working from this list'}</div></div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <input className="search" placeholder="Search name, make, serial, location…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search machines" />
-                <DataBadge />
+                
                 <div className="tabs">
                   {[['', 'All'], ...allGroups.map((g) => [g, g])].map(([v, l]) => (
                     <button key={v} className={`tab ${group === v ? 'active' : ''}`} onClick={() => setGroup(v)}>{l}</button>))}
@@ -119,59 +106,26 @@ export default function Equipment({ readOnly = false, overview = null }: { readO
             </div>
             <div className="table-wrap" style={{ marginTop: 10 }}>
               <table className="t eq">
-                <thead><tr><th>Machine</th><th>Make / model</th><th>Serial no.</th><th>Bay</th><th>Status</th><th>Next maintenance</th><th>Last maintenance</th><th></th></tr></thead>
+                <thead><tr><th className="c-name">Machine</th><th>Make / model · serial</th><th>Bay</th><th>Status</th><th>Next maintenance</th><th className="c-last">Last maintenance</th><th className="num">Value</th><th></th></tr></thead>
                 <tbody>
                   {groups.map((g) => (
                     <GroupRows key={g} g={g}>
-                      {g === 'Vehicle lifts' && liftsShown && liftsShown.length > 0 && (
-                        <>
-                          <tr className="click lift-group" onClick={() => setOpen(!open)} aria-expanded={open}>
-                            <td><b><span className="chev">{open ? '▾' : '▸'}</span> <span className="eq-ico"><CatIcon id="lift-2p" size={15} /></span>Two-post lifts <span className="badge b-slate">× {lifts.length}</span>{' '}
-                              {SHOW_IOT && <span className="badge b-blue">IOT</span>}</b>
-                              <div className="card-sub">{lifts.length > 1 ? `${lifts[0].asset_tag} … ${lifts[lifts.length - 1].asset_tag}` : lifts[0].asset_tag} · {liftFloors}</div></td>
-                            <td>{liftMakes}<div className="card-sub">{lifts[0].model}</div></td>
-                            <td className="tone-muted">per lift</td>
-                            <td>{liftFloors}</td>
-                            <td>{liftSummary.down ? <StatusChip kind="down" text={`${liftSummary.down} not working`} /> : <StatusChip kind="ok" text="OK" />}</td>
-                            <td>{liftSummary.next ? <><div>{liftSummary.overdue ? `${liftSummary.overdue} late` : `${liftSummary.soon} due soon`} · {lifts.reduce((s, i) => s + i.plan.count, 0)} tasks</div>
-                              <div><span className="card-sub">next {dateYIST(liftSummary.next.due)}</span> <DueBadge state={liftSummary.next.state} days={liftSummary.next.days_left} /></div></> : '—'}</td>
-                            <td><span className="card-sub">per lift</span></td>
-                            <td>{SHOW_IOT
-                              ? <a className="btn btn-sm btn-primary" href="#/" onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><ILift size={13} /> Open drill-down</a>
-                              : <div className="row-actions">
-                                <a className="btn btn-sm btn-primary" href="#/monitoring" onClick={(e) => e.stopPropagation()}>Monitoring</a>
-                                <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>{open ? 'Hide' : 'Show'}</button></div>}</td>
-                          </tr>
-                          {open && lifts.map((i) => {
-                            const live = liveState(i.id)
-                            return (
-                              <tr key={i.id} className={SHOW_IOT ? 'click sub' : 'sub'} onClick={() => { if (SHOW_IOT) window.location.hash = i.drilldown }}>
-                                <td style={{ paddingLeft: 34 }}><a href={`#/machine/${i.id}`} onClick={(e) => e.stopPropagation()}><b>{i.name}</b></a><div className="card-sub">QR sticker {i.asset_tag}</div></td>
-                                <td>{i.make}<div className="card-sub">{i.model}</div></td>
-                                <td className="mono">{i.serial}</td>
-                                <td>{i.location}</td>
-                                <td>{live && live.status !== 'down' ? <span className={`badge ${live.status === 'offline' ? 'b-slate' : 'b-green'}`}>{live.status === 'offline' ? 'NO DATA' : live.status.replace('_', ' ').toUpperCase()}</span> : <Status i={i} />}</td>
-                                <td><NextService i={i} /></td>
-                                <td><LastService i={i} /></td>
-                                <td>{actions(i)}</td>
-                              </tr>
-                            )
-                          })}
-                        </>
-                      )}
                       {visible.filter((i) => i.group === g).map((i) => (
                         <tr key={i.id} className={i.retired ? 'removed' : ''}>
-                          <td><a href={`#/machine/${i.id}`}><b><span className="eq-ico"><CatIcon id={i.cat_id} size={15} /></span>{i.name}</b></a>{i.qty > 1 && <span className="badge b-slate" style={{ marginLeft: 6 }}>× {i.qty}</span>}
-                            {i.source === 'user' && <span className="badge b-purple" style={{ marginLeft: 6 }}>NEW</span>}
-                            {i.amc_suggested && <span className="badge b-purple" style={{ marginLeft: 6 }} title="Repair spend in the last 12 months is above a typical AMC price">AMC SUGGESTED</span>}
-                            <div className="card-sub">QR sticker {i.asset_tag} · {i.criticality}</div></td>
-                          <td>{i.make}<div className="card-sub">{i.model}</div></td>
-                          <td className="mono">{i.serial}</td>
-                          <td>{i.location}</td>
-                          <td>{i.retired ? <span className="badge b-slate">DEACTIVATED</span> : <Status i={i} />}
+                          <td className="c-name"><a href={`#/machine/${i.id}`} className="eq-name">
+                            <span className="eq-thumb"><CatIcon id={i.cat_id ?? (i.iot ? 'lift-2p' : '')} size={20} /></span>
+                            <span><b>{i.name}</b>{i.qty > 1 && <span className="badge b-slate" style={{ marginLeft: 6 }}>× {i.qty}</span>}
+                              {i.source === 'user' && <span className="badge b-purple" style={{ marginLeft: 6 }}>NEW</span>}
+                              <span className="card-sub eq-sub">{i.asset_tag} · {i.criticality}</span></span></a>
+                            {i.iot && <a className="eq-iot" href="#/monitoring"><ILift size={12} /> Sensors</a>}</td>
+                          <td className="c-model">{i.make}<div className="card-sub" title={i.model}>{i.model}</div><div className="card-sub mono">{i.serial}</div></td>
+                          <td className="nowrap">{String(i.location || '').split(' · ').find((x) => x.startsWith('Bay')) ?? String(i.location || '').split(' · ')[0]}</td>
+                          <td>{i.retired ? <span className="badge b-slate">DEACTIVATED</span> : liveState(i.id) && liveState(i.id).status !== 'down' ? <span className="badge b-green">{String(liveState(i.id).status).replace('_', ' ').toUpperCase()}</span> : <Status i={i} />}
                             {i.contract && <div className="card-sub">{i.contract.kind} {i.contract.days_left < 0 ? 'lapsed' : `· ${i.contract.days_left} d`}</div>}</td>
                           <td>{i.retired ? <span className="tone-muted">—</span> : <NextService i={i} />}</td>
-                          <td><LastService i={i} /></td>
+                          <td className="c-last"><LastService i={i} /></td>
+                          <td className="num nowrap">{i.purchase_cost ? inr(i.purchase_cost) : <span className="tone-muted">—</span>}
+                            {i.amc_suggested && <div><span className="badge b-purple" title="Repair spend in the last 12 months is above a typical AMC price">AMC SUGGESTED</span></div>}</td>
                           <td>{actions(i)}</td>
                         </tr>
                       ))}

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { getJSON, postJSON, usePoll, type Any } from '../api'
 import { can, useSession } from '../auth'
-import { DataBadge, KpiCard } from '../components'
+import { KpiCard } from '../components'
 import { RenewModal } from '../contracts'
 import { dateTimeIST, dateYIST } from '../format'
 import { notifyChanged } from '../flow'
@@ -87,7 +87,7 @@ export default function Alerts() {
               <button key={v} role="tab" aria-selected={tab === v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>
                 {l}{v !== 'all' ? ` (${items.filter((r) => r.kind === v || (v === 'renewal' && r.kind === 'calibration_expired')).length})` : ''}</button>))}
           </div>
-          <DataBadge />
+          
         </div>
         {!rem.data ? <div className="loading">Loading…</div> : (
           <div className="list" style={{ marginTop: 6 }}>

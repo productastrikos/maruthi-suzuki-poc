@@ -17,7 +17,7 @@ interface PlanRow { task: string; every_days: number; remind_days: number; due: 
 
 export function QrBlock({ id, tag }: { id: string; tag: string }) {
   const [svg, setSvg] = useState('')
-  const url = `${window.location.origin}${window.location.pathname}#/report/${id}`
+  const url = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}app/#/report/${id}`   // opens the phone app
   useEffect(() => { QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }).then(setSvg) }, [url])
   return (
     <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>

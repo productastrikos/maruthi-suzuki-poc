@@ -54,6 +54,11 @@ with TestClient(appmod.app) as c:
           "username + password (regional head)")
     check(c.post("/api/v1/auth/login", json={"username": "technician", "password": "Astrikos2026"}).json()["user"]["role"] == "technician",
           "outlet staff can also use username + password")
+    for name, role in (("Workshop Manager", "workshop_manager"), ("network admin", "network_admin"), ("HO Viewer", "ho_viewer"),
+                       ("Regional Viewer", "regional_viewer"), ("Dealer Admin", "dealer_admin"), ("Supervisor", "supervisor")):
+        r = c.post("/api/v1/auth/login", json={"username": name, "password": "Astrikos2026"})
+        check(r.status_code == 200 and r.json()["user"]["role"] == role, f"role name '{name}' + Astrikos2026 signs in as {role}")
+    check(c.post("/api/v1/auth/login", json={"username": "Technician", "password": "wrong"}).status_code == 422, "role name with a wrong password is refused")
     check(c.post("/api/v1/auth/login", json={"email": "dpm.service@msil.demo", "password": "x"}).status_code == 422, "wrong password refused")
     T, S, W, D, R, H, N = (tok[k] for k in ("technician", "supervisor", "workshop_manager", "dealer_admin", "regional_viewer", "ho_viewer",
                                             "network_admin"))
@@ -61,7 +66,7 @@ with TestClient(appmod.app) as c:
     # ---- role checks (section 5b)
     check(c.get("/api/v1/vendors", headers=T).status_code == 403, "technician cannot see Vendors & SLA")
     check(c.get("/api/v1/amc", headers=T).status_code == 403, "technician cannot see contracts")
-    check(c.get("/api/v1/equipment", headers=T).status_code == 403, "technician has no desktop dashboard")
+    check(c.get("/api/v1/equipment", headers=T).status_code == 200, "technician sees the outlet dashboard (read only)")
     check(c.get("/api/v1/network/summary", headers=T).status_code == 403, "technician cannot see the network view")
     check(c.get("/api/v1/floor/home", headers=T).status_code == 200, "technician gets the shop-floor home")
     check(c.get("/api/v1/vendors", headers=S).status_code == 200 and c.get("/api/v1/vendors", headers=H).status_code == 200,

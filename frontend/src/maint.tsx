@@ -17,8 +17,8 @@ export const Priority = ({ p }: { p: string }) => (
 )
 
 export const Impact = ({ i }: { i: string }) =>
-  i === 'down' ? <span className="badge b-red">NOT WORKING</span> : i === 'limited' ? <span className="badge b-amber">LIMITED USE</span>
-    : <span className="badge b-green">RUNNING</span>
+  i === 'down' ? <span className="badge b-red">NOT WORKING</span> : i === 'limited' ? <span className="badge b-amber">WORKING A LITTLE</span>
+    : <span className="badge b-green">OK</span>
 
 export function SlaText({ c, label }: { c: Any; label?: string }) {
   if (!c || c.state === 'unassigned') return <span className="tone-muted">—</span>
@@ -105,14 +105,14 @@ export function RaiseTicket({ assetId, onClose, onCreated }: { assetId?: string;
       </div>
       <div className="field"><label>Can it still be used?</label>
         <div className="choice">
-          {[['down', 'No – stopped'], ['limited', 'Limited use'], ['running', 'Yes – working']].map(([v, l]) => (
+          {[['down', 'No – not working'], ['limited', 'Working a little'], ['running', 'Yes – OK']].map(([v, l]) => (
             <button key={v} className={f.impact === v ? 'on' : ''} onClick={() => set('impact', v)}>{l}</button>))}
         </div></div>
       <div className="field-row">
         <div className="field"><label>Assign to</label>
           <select value={f.assignee_id} onChange={(e) => set('assignee_id', e.target.value)}>
             <optgroup label="In-house">{opts.filter((o) => o.type === 'in_house').map((o) => <option key={o.id} value={o.id}>{o.name} – {o.detail}{o.recommended ? ' ★' : ''}</option>)}</optgroup>
-            <optgroup label="Outside companies">{opts.filter((o) => o.type === 'vendor').map((o) => <option key={o.id} value={o.id}>{o.name}{o.recommended ? ' ★ (AMC)' : ''}</option>)}</optgroup>
+            <optgroup label="Vendors">{opts.filter((o) => o.type === 'vendor').map((o) => <option key={o.id} value={o.id}>{o.name}{o.recommended ? ' ★ (AMC)' : ''}</option>)}</optgroup>
           </select>
           {rec && <div className="hint" style={{ marginTop: 4 }}>★ Suggested: {rec.name}{rec.type === 'vendor' ? ' – active AMC on this asset' : ''}</div>}
         </div>

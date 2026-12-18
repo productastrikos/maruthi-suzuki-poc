@@ -1,5 +1,5 @@
 // One status chip for every screen: colour + icon + word together, never colour alone.
-//   green tick "OK" · orange clock "Due" · red clock "Late" · red cross "Not working" · grey stop "Stopped (do not use)"
+//   green tick "OK" · orange clock "Due" · red clock "Late" · red cross "Not working" · grey stop "Stop using"
 import { ICheckCircle, IClock, IHourglass, IStop, IUndo, IXCircle } from './icons'
 
 export type StatusKind = 'ok' | 'due' | 'late' | 'down' | 'partly' | 'stopped' | 'waiting' | 'sentBack'
@@ -33,6 +33,6 @@ export function machineStatus(status: string, late: boolean, dueDays: number | n
 }
 
 export const DESK_WORDS = {
-  ok: 'OK', late: 'Late', down: 'Not working', partly: 'Limited use', stopped: 'Stopped (do not use)',
+  ok: 'OK', late: 'Late', down: 'Not working', partly: 'Working a little', stopped: 'Stop using',
   due: (d: number) => (d <= 0 ? 'Due today' : d === 1 ? 'Due in 1 day' : `Due in ${d} days`),
 }

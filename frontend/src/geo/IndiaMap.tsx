@@ -4,7 +4,6 @@
 // zoom to it. If the file is missing, a region grid is shown instead.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Any } from '../api'
-import { DataBadge } from '../components'
 
 const MAP_URL = './maps/india_official.geojson'
 export const onTimeColor = (p: number) => (p >= 90 ? '#16a34a' : p >= 75 ? '#f59e0b' : '#e11d48')
@@ -54,13 +53,17 @@ function RegionGrid({ outlets, region, onRegion, height }: { outlets: Any[]; reg
             {x.pilot && <span className="badge b-blue">PILOT</span>}
           </button>))}
       </div>
-      <DataBadge label="Demo network" />
+      
     </div>
   )
 }
 
-export default function IndiaMap({ outlets, onPick, picked, onRegion, region, height = 540 }: {
+export default function IndiaMap({ outlets, onPick, picked, onRegion, region, height = 540, focus = '', focusOutlet = null }: {
   outlets: Any[]; onPick: (o: Any) => void; picked?: Any; onRegion?: (r: string) => void; region?: string; height?: number
+  /** Changes whenever the filters change: the map then zooms to the outlets shown (all of India when empty). */
+  focus?: string
+  /** A single workshop to zoom right into. */
+  focusOutlet?: Any
 }) {
   const geo = useOfficialMap()
   const svgRef = useRef<SVGSVGElement>(null)
@@ -110,6 +113,24 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
     return () => el.removeEventListener('wheel', onWheel)
   }, [proj])
 
+  // zoom to the selection: region / RO / dealer / format filters, or one workshop
+  const focusId = `${focus}|${focusOutlet?.code ?? ''}|${outlets.length}`
+  useEffect(() => {
+    if (!proj) return
+    const { W, H, p } = proj
+    const pts = (focusOutlet ? [focusOutlet] : focus ? outlets : []).filter((o) => o.lat && o.lng).map((o) => p(o.lng, o.lat))
+    if (!pts.length) { setView({ k: 1, x: 0, y: 0 }); return }
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1])
+    const minSpan = focusOutlet || pts.length === 1 ? 40 : 70          // keep some context around a single outlet
+    let [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    if (x1 - x0 < minSpan) { const c = (x0 + x1) / 2; x0 = c - minSpan / 2; x1 = c + minSpan / 2 }
+    if (y1 - y0 < minSpan) { const c = (y0 + y1) / 2; y0 = c - minSpan / 2; y1 = c + minSpan / 2 }
+    const bw = x1 - x0, bh = y1 - y0
+    const k = Math.min(12, Math.max(1, 0.8 * Math.min(W / bw, H / bh)))
+    setView({ k, x: W / 2 - k * (x0 + bw / 2), y: H / 2 - k * (y0 + bh / 2) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proj, focusId])
+
   if (geo === undefined) return <div className="map-pending" style={{ minHeight: height }}>Loading map…</div>
   if (!proj) return <RegionGrid outlets={outlets} region={region} onRegion={onRegion} height={height} />
   const { W, H, p } = proj
@@ -151,7 +172,7 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
         <defs>
           <filter id="gis-shadow" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0f2350" floodOpacity=".18" /></filter>
         </defs>
-        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+        <g className="gis-zoom" transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           {proj.outline.map((d, i) => <path key={`o${i}`} d={d} className="gis-land" filter="url(#gis-shadow)" vectorEffect="non-scaling-stroke" />)}
           {layers.states && proj.states.map((s) => (
             <path key={s.name} d={s.d} className="gis-state" vectorEffect="non-scaling-stroke"
@@ -183,7 +204,7 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
         {([['states', 'States & UTs'], ['outlets', 'Outlets'], ['names', 'State names']] as [keyof typeof layers, string][]).map(([k, l]) => (
           <label key={k}><input type="checkbox" checked={layers[k]} onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {l}</label>))}
       </div>
-      <DataBadge label="Demo network" />
+      
       {hover && <div className="gis-tip" style={{ left: hover.x, top: hover.y }}><b>{hover.text}</b>{hover.sub && <span>{hover.sub}</span>}</div>}
       <div className="gis-source" title={proj.meta?.note}>Boundary: official outline of India (Survey of India, via DataMeet) · simplified for display</div>
     </div>

@@ -8,9 +8,9 @@ const short = (name: string) => name.replace(`${PILOT_DEALER_NAME} – `, '')
 
 const USERS = [
   { name: 'Dealer admin', role: 'Parent dealer admin', ws: 'All workshops', mobile: '+91 98••• ••112', status: 'Active' },
-  { name: 'Service manager', role: 'Workshop manager', ws: 'Hennur', mobile: '+91 99••• ••540', status: 'Active' },
-  { name: 'Maintenance lead', role: 'Technician', ws: 'Hennur', mobile: '+91 97••• ••208', status: 'Active' },
-  { name: 'Technician 2', role: 'Technician', ws: 'Hennur', mobile: '+91 96••• ••871', status: 'Invited' },
+  { name: 'Service manager', role: 'Workshop manager', ws: 'Kalyani Bannerghatta Road', mobile: '+91 99••• ••540', status: 'Active' },
+  { name: 'Maintenance lead', role: 'Technician', ws: 'Kalyani Bannerghatta Road', mobile: '+91 97••• ••208', status: 'Active' },
+  { name: 'Technician 2', role: 'Technician', ws: 'Kalyani Bannerghatta Road', mobile: '+91 96••• ••871', status: 'Invited' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Hebbal', mobile: '+91 98••• ••336', status: 'Invited' },
   { name: 'Service manager', role: 'Workshop manager', ws: 'Whitefield', mobile: '+91 90••• ••724', status: 'Invited' },
 ]
@@ -84,9 +84,9 @@ export default function Onboarding({ step }: { step: number }) {
               <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 14 }}>
                 <div>
                   <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                    <F label="Workshop name" value="Hennur" />
+                    <F label="Workshop name" value="Kalyani Bannerghatta Road" />
                     <F label="MSIL workshop code" value="KA-BLR-410" />
-                    <F label="Address" value="Hennur, Bengaluru 560xxx" wide />
+                    <F label="Address" value="Bannerghatta Road, Bengaluru 560076" wide />
                     <F label="Service bays" value="22" />
                     <F label="Two-post lifts" value="10" />
                     <F label="Location (from map pin)" value="13.0150, 77.6600" wide />
@@ -113,7 +113,7 @@ export default function Onboarding({ step }: { step: number }) {
                 <div className="grid" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr auto', gap: 12, alignItems: 'end' }}>
                   <F label="Name" value="Technician 2" />
                   <div className="field"><label>Role</label><select defaultValue="tech"><option value="admin">Parent dealer admin</option><option value="wm">Workshop manager</option><option value="tech">Technician</option></select></div>
-                  <div className="field"><label>Workshop</label><select defaultValue="Hennur">{OUTLETS.map((w) => <option key={w.id}>{short(w.name)}</option>)}</select></div>
+                  <div className="field"><label>Workshop</label><select defaultValue="Bannerghatta Road">{OUTLETS.map((w) => <option key={w.id}>{short(w.name)}</option>)}</select></div>
                   <F label="Mobile" value="+91 96••• ••871" />
                   <button className="btn btn-primary">Send invite</button>
                 </div>

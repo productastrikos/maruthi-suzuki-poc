@@ -48,11 +48,11 @@ function rng(seed: number) {
 }
 
 export const PILOT_DEALER_ID = 'S01'
-export const PILOT_DEALER_NAME = 'Dealer Group S-01'
-const PILOT_LOCALITY = 'Hennur'
+export const PILOT_DEALER_NAME = 'Kalyani Motors'
+const PILOT_LOCALITY = 'Bannerghatta Road'
 
 const PILOT_OUTLETS: [string, number, number][] = [
-  [PILOT_LOCALITY, 13.04, 77.643], ['Hebbal', 13.035, 77.597], ['Yeshwanthpur', 13.028, 77.54], ['Peenya', 13.03, 77.515],
+  [PILOT_LOCALITY, 12.8896, 77.597], ['Hebbal', 13.035, 77.597], ['Yeshwanthpur', 13.028, 77.54], ['Peenya', 13.03, 77.515],
   ['Whitefield', 12.969, 77.75], ['Electronic City', 12.845, 77.66], ['JP Nagar', 12.906, 77.585], ['Kanakapura Road', 12.878, 77.556],
   ['Mysore Road', 12.95, 77.5], ['KR Puram', 13.007, 77.696], ['Yelahanka', 13.1, 77.596], ['Bommanahalli', 12.9, 77.625],
   ['Rajajinagar', 12.99, 77.553], ['Mysuru', 12.3, 76.64], ['Tumakuru', 13.34, 77.1],

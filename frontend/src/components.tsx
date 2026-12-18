@@ -3,29 +3,14 @@ import { postJSON, type Any } from './api'
 import { ago, clock, healthTone, inr, STATUS_LABEL } from './format'
 import { IAlert, IInfo, IShield, ISpark, IWrench } from './icons'
 
-// ------------------------------------------------------------------ where a number comes from
-// Every KPI card, chart and map says whether its data is demo (seeded or simulated), replayed (recorded, played back)
-// or live. Everything in this PoC is demo data today.
-export type DataSource = 'demo' | 'replayed' | 'live'
-const SOURCE: Record<DataSource, [string, string]> = {
-  demo: ['Demo data', 'Seeded or simulated for this proof of concept: not from a real workshop'],
-  replayed: ['Replayed', 'Recorded data played back: not happening now'],
-  live: ['Live', 'Coming from the workshop now'],
-}
-
-export function DataBadge({ source = 'demo', label }: { source?: DataSource; label?: string }) {
-  const [text, title] = SOURCE[source]
-  return <span className={`src-badge src-${source}`} title={title}>{label ?? text}</span>
-}
-
 export function KpiCard(props: {
   icon: React.ReactNode; title: string; value: React.ReactNode; unit?: string
   delta?: React.ReactNode; subs: { lbl: string; val: React.ReactNode }[]
-  status: { text: string; tone: 'good' | 'warn' | 'bad' | 'muted' }; link?: string; source?: DataSource
+  status: { text: string; tone: 'good' | 'warn' | 'bad' | 'muted' }; link?: string
 }) {
   return (
     <div className="card kpi">
-      <div className="kpi-top"><span className="ico">{props.icon}</span>{props.title}<span className="delta">{props.delta}</span><DataBadge source={props.source} /></div>
+      <div className="kpi-top"><span className="ico">{props.icon}</span>{props.title}<span className="delta">{props.delta}</span></div>
       <div className="kpi-value">{props.value}{props.unit && <small>{props.unit}</small>}</div>
       <div className="kpi-subs">
         {props.subs.map((s) => (
@@ -52,7 +37,9 @@ export function SevBadge({ sev }: { sev: string }) {
 }
 
 const SOURCE_TAG: Record<string, [string, string]> = {
-  'IoT rule': ['IOT AUTO-ALERT', 'b-red'],
+  'Lift check': ['LIFT CHECK', 'b-red'],
+  'Predictive alert': ['PREDICTIVE', 'b-purple'],
+  'Edge rule': ['EDGE RULE', 'b-red'],
   'AI baseline': ['PREDICTIVE', 'b-purple'],
   'Safety rule': ['SAFETY', 'b-red'],
   'QR report': ['QR REPORT', 'b-blue'],
@@ -90,7 +77,7 @@ export function AlertList({ alerts, onChange, showLift = true }: { alerts: Any[]
           <div className="li-ico" style={{ background: sevBg(a) }}>{sevIcon(a)}</div>
           <div className="li-main">
             <div className="li-title">
-              {showLift && <a href={`#/lift/${a.lift_id}`}>2-Post Lift {a.lift_id}</a>}
+              {showLift && <a href="#/monitoring">2-Post Lift {a.lift_id}</a>}
               {showLift && ' · '}{a.title}
             </div>
             {a.detail && <div className="li-detail">{a.detail}</div>}

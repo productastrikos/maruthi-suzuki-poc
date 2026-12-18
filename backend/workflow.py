@@ -14,13 +14,18 @@ from pathlib import Path
 from shared.registry import EQUIPMENT_BY_ID, LIFT_BY_ID, TECH_BY_ID, VENDOR_BY_ID, asset_info
 
 from .analytics import DAY
+from .floorkit import BAY_TYPE_KEY, bay_short, task_words
 from .auth import PILOT_OUTLET, SITE_NAME, get_settings
 from .masters import CAT_TO_TYPE, evidence_for
 
 ROOT = Path(__file__).resolve().parent.parent
 SEND_BACK_REASONS = ["Bill photo missing or not clear", "Work not finished", "Wrong machine", "Photo not clear",
                      "Certificate missing or expired", "Cost looks wrong", "Other"]
-BREAKDOWN_CHECKS = ["Machine tested after the repair", "Safety guards and covers back in place", "Area cleaned"]
+BREAKDOWN_CHECKS = ["Machine tested after the repair", "Guards and covers back on", "Area cleaned"]
+# English problem text (as stored on the ticket) -> phone i18n key
+PROBLEM_KEY = {"Not lifting": "issue.notLifting", "Not lowering": "issue.notLowering", "Lock not opening": "issue.lockStuck",
+               "Noise / shaking": "issue.noise", "No power": "issue.noPower", "Wrong readings": "issue.wrongReadings",
+               "Not starting": "issue.notStarting", "Leak": "issue.leak", "Part broken": "issue.broken"}
 WO_SCHEMA = """
 CREATE TABLE IF NOT EXISTS work_orders (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, asset_id TEXT NOT NULL, plan_id TEXT, ticket_id TEXT, state TEXT NOT NULL,
@@ -64,6 +69,19 @@ def fy_quarters(now):
         return calendar.timegm((yy, m, 1, 0, 0, 0)) - 19800      # midnight IST on the 1st
     starts = [ts(y, 4), ts(y, 7), ts(y, 10), ts(y + 1, 1), ts(y + 1, 4)]
     return f"FY {y}-{str(y + 1)[-2:]}", [(f"Q{i + 1} ({['Apr-Jun', 'Jul-Sep', 'Oct-Dec', 'Jan-Mar'][i]})", starts[i], starts[i + 1]) for i in range(4)]
+
+
+def _escalate(a):
+    """An escalated item moves to the next person (technician -> supervisor -> workshop manager). Past the workshop manager it
+    appears on the Dealer Admin's "Escalated items" panel (the Dealer Admin does not get outlet alerts)."""
+    if not a.get("escalated") or not a.get("escalates_to"):
+        return
+    nxt = a["escalates_to"]
+    a["escalated_from"] = a["owner"]
+    a["owner"] = nxt
+    a["state"] = f"Escalated to {nxt['role_label']}"
+    a["next_step"] = (f"Escalated to {nxt['role_label']} {nxt['name']} ({a['trigger']})" +
+                      (" · shown on the Dealer Admin's escalated items" if nxt["role"] == "dealer_admin" else ""))
 
 
 class Workflow:
@@ -114,6 +132,9 @@ class Workflow:
                           "cat_id": (EQUIPMENT_BY_ID.get(w["asset_id"]) or {}).get("cat_id") or ("lift-2p" if w["asset_id"] in LIFT_BY_ID else None)},
                 "problem": t["title"] if t else None, "priority": t["priority"] if t else None, "impact": t["impact"] if t else None,
                 "task": plan["task"] if plan else None, "proofs": proofs,
+                "short_key": task_words(plan["task"])[0] if plan else "task.repair",
+                "short": task_words(plan["task"])[1] if plan else "Repair",
+                "problem_key": PROBLEM_KEY.get(t["title"]) if t else None,
                 "not_working_since": t["opened_at"] if t else None,
                 "downtime_h": round(((w["fixed_at"] or now) - t["opened_at"]) / 3600, 1) if t else None,
                 "waiting_h": round(((w["approved_at"] or now) - w["submitted_at"]) / 3600, 1) if w["submitted_at"] else None,
@@ -326,9 +347,9 @@ class Workflow:
                 lapsed = (i["days_left"] or 0) < 0
                 cal = "Calibration" in i["title"]
                 a["kind"] = "calibration_expired" if (lapsed and cal) else "renewal"
-                a["owner"] = wm
-                a["escalates_to"] = da
-                a["trigger"] = "immediately; machine is 'Stopped (do not use)'" if (lapsed and cal) else "30-day point passed, not renewed"
+                a["owner"] = sup
+                a["escalates_to"] = wm
+                a["trigger"] = "immediately; machine is 'Stop using'" if (lapsed and cal) else "30-day point passed, not renewed"
                 a["escalated"] = lapsed or (i["days_left"] or 99) <= 30
                 pw = None
             else:
@@ -337,6 +358,7 @@ class Workflow:
             a["state"] = "Waiting for approval" if pw else "Seen" if ack else "Sent"
             a["seen_by"] = ack["user_name"] if ack else None
             a["next_step"] = (f"If ignored: goes to {a['escalates_to']['role_label']} {a['escalates_to']['name']} ({a['trigger']})")
+            _escalate(a)
             a["work_order"] = pw["id"] if pw else None
             a["channels"] = {"in_app": True, "email": "proposed", "whatsapp": "proposed"}
             items.append(a)
@@ -344,20 +366,23 @@ class Workflow:
             v = self._wo_view(w, now)
             waited = (now - w["submitted_at"]) / 3600
             owner = sup if w["approver_role"] == "supervisor" else wm
-            items.append({"id": f"approval:{w['id']}", "type": "approval", "kind": "approval", "severity": "warning",
-                          "asset_id": w["asset_id"], "asset_name": v["asset"]["name"], "location": v["asset"]["location"],
-                          "title": f"Waiting for approval: {v['task'] or v['problem'] or w['summary']}",
-                          "detail": f"Sent by {w['submitted_by_name']} · waiting {round(waited, 1)} h", "due": w["submitted_at"], "days_left": None,
-                          "owner": owner, "escalates_to": da, "trigger": f"{s['approval_wait_h']} h waiting",
-                          "escalated": waited >= s["approval_wait_h"], "state": "Sent", "work_order": w["id"],
-                          "next_step": f"If ignored: goes to Dealer Admin {da['name']} ({s['approval_wait_h']} h waiting)",
-                          "action": {"type": "approve", "work_order": w["id"]}, "channels": {"in_app": True, "email": "proposed", "whatsapp": "proposed"}})
+            nxt = wm if owner is sup else da
+            a = {"id": f"approval:{w['id']}", "type": "approval", "kind": "approval", "severity": "warning",
+                 "asset_id": w["asset_id"], "asset_name": v["asset"]["name"], "location": v["asset"]["location"],
+                 "title": f"Waiting for approval: {v['task'] or v['problem'] or w['summary']}",
+                 "detail": f"Sent by {w['submitted_by_name']} · waiting {round(waited, 1)} h", "due": w["submitted_at"], "days_left": None,
+                 "owner": owner, "escalates_to": nxt, "trigger": f"{s['approval_wait_h']} h waiting",
+                 "escalated": waited >= s["approval_wait_h"], "state": "Waiting for approval", "work_order": w["id"],
+                 "next_step": f"If ignored: goes to {nxt['role_label']} {nxt['name']} ({s['approval_wait_h']} h waiting)",
+                 "action": {"type": "approve", "work_order": w["id"]}, "channels": {"in_app": True, "email": "proposed", "whatsapp": "proposed"}}
+            _escalate(a)
+            items.append(a)
         for w in self.warranty(now):
             if w["alert"]:
                 items.append({"id": f"warranty:{w['asset_id']}", "type": "warranty", "kind": "warranty", "severity": "info" if w["days_left"] > 30 else "warning",
                               "asset_id": w["asset_id"], "asset_name": w["name"], "location": w["location"],
                               "title": f"Warranty ends in {w['days_left']} days", "detail": w["note"], "due": w["ends_ts"], "days_left": w["days_left"],
-                              "owner": wm, "escalates_to": da, "trigger": "warranty end date", "escalated": False,
+                              "owner": sup, "escalates_to": wm, "trigger": "warranty end date", "escalated": False,
                               "state": "Seen" if acks.get(f"warranty:{w['asset_id']}") else "Sent", "next_step": "Plan renewal or an AMC before it ends",
                               "action": {"type": "machine", "asset_id": w["asset_id"]}, "channels": {"in_app": True, "email": "proposed", "whatsapp": "proposed"}})
         if user["role"] == "technician":
@@ -370,6 +395,14 @@ class Workflow:
              "seen": sum(1 for a in items if a["state"] == "Seen"), "escalated": sum(1 for a in items if a.get("escalated")),
              "critical": sum(1 for a in items if a.get("severity") == "critical")}
         return {"items": items, "kpis": k, "settings": {key: s[key] for key in ("late_escalate_days", "approval_wait_h", "renewal_days", "warranty_days")}}
+
+    def escalations(self, user, now=None):
+        """Items escalated inside the outlet, and those that went past the workshop manager (the Dealer Admin's panel)."""
+        out = [a for a in self.alerts({"role": "workshop_manager", "id": None}, now)["items"] if a.get("escalated")]
+        return {"items": [{k: a.get(k) for k in ("id", "kind", "title", "asset_id", "asset_name", "owner", "escalated_from", "trigger",
+                                                 "next_step", "state", "detail", "days_left", "work_order")} for a in out],
+                "past_outlet": sum(1 for a in out if (a.get("owner") or {}).get("role") == "dealer_admin"),
+                "outlet": SITE_NAME}
 
     def ack(self, user, alert_id, now=None):
         now = now or time.time()
@@ -469,10 +502,15 @@ class Workflow:
             e = LIFT_BY_ID.get(i["id"]) or EQUIPMENT_BY_ID.get(i["id"]) or {}
             bay = self.masters.bay(e.get("bay_id")) if e.get("bay_id") else None
             n = i["plan"]["next"]
+            ot = i["open_tickets"][0] if i["open_tickets"] else None
             out.append({"id": i["id"], "name": i["name"], "kind": i["kind"], "cat_id": i.get("cat_id") or ("lift-2p" if i["kind"] == "lift" else None),
                         "make": i["make"], "model": i["model"], "qty": i["qty"], "asset_tag": i["asset_tag"], "status": i["status"],
-                        "bay": bay["label"] if bay else i["location"], "next": n, "late": i["plan"]["overdue"],
-                        "open_problem": (i["open_tickets"][0]["title"] if i["open_tickets"] else None), "amc_suggested": i["id"] in flags})
+                        "bay": bay["label"] if bay else i["location"], "bay_short": bay_short(bay) or i["location"],
+                        "bay_type_key": BAY_TYPE_KEY.get(bay["bay_type"]) if bay else None, "bay_number": bay["number"] if bay else None,
+                        "next": {**n, "short_key": task_words(n["task"])[0], "short": task_words(n["task"])[1]} if n else n,
+                        "late": i["plan"]["overdue"],
+                        "open_problem": ot["title"] if ot else None, "open_ticket": ot["id"] if ot else None,
+                        "open_problem_key": PROBLEM_KEY.get(ot["title"]) if ot else None, "amc_suggested": i["id"] in flags})
         return out
 
     def floor_jobs(self, user, now=None):
@@ -490,18 +528,25 @@ class Workflow:
             tt, ev = self.plan_info(p)
             w = pend_plan.get(p["id"])
             sent_back = self.db.one("SELECT * FROM work_orders WHERE plan_id=? AND state='sent_back' ORDER BY sent_back_at DESC LIMIT 1", (p["id"],))
+            sk, short, items = task_words(p["task"])
             jobs.append({"kind": "planned", "id": p["id"], "alert_id": f"plan:{p['id']}", "asset": p["asset"], "asset_id": p["asset_id"],
                          "task": p["task"], "task_type": tt, "evidence": evidence_for(ev, bool(p["vendor_id"]), 0, tt),
                          "days_left": p["days_left"], "due": p["due"], "vendor_id": p["vendor_id"], "vendor": p["vendor"],
-                         "checklist": checklist_for(p["task"]), "seen": f"plan:{p['id']}" in acks,
+                         "short": short, "short_key": sk, "checklist": [c["item"] for c in items], "checklist_items": items,
+                         "outside": bool(p["vendor_id"]), "mine": not p["vendor_id"] and owner_tech(p["asset_id"]) == user.get("tech_id"),
+                         "every_label": p.get("every_label"), "usage": p.get("usage"), "seen": f"plan:{p['id']}" in acks,
                          "state": "waiting_approval" if w else ("sent_back" if sent_back and (not p["last_done"].get("ts") or sent_back["sent_back_at"] > p["last_done"]["ts"]) else "todo"),
                          "sent_back_reason": sent_back["sent_back_reason"] if sent_back else None})
         for t in self.cmms.tickets(status="open", now=now):
             w = next((x for x in self.pending() if x["ticket_id"] == t["id"]), None)
             sb = self.db.one("SELECT * FROM work_orders WHERE ticket_id=? AND state='sent_back' ORDER BY sent_back_at DESC LIMIT 1", (t["id"],))
+            sk, short, items = task_words(t["title"], breakdown=True)
             jobs.append({"kind": "breakdown", "id": t["id"], "alert_id": f"ticket:{t['id']}", "asset": t["asset"], "asset_id": t["asset_id"],
                          "task": t["title"], "priority": t["priority"], "impact": t["impact"], "not_working_since": t["opened_at"],
-                         "days_left": None, "seen": f"ticket:{t['id']}" in acks, "checklist": BREAKDOWN_CHECKS,
+                         "stop_use": bool(t.get("stop_use")), "problem_key": PROBLEM_KEY.get(t["title"]),
+                         "short": short, "short_key": sk, "checklist_items": items,
+                         "mine": t["assignee_id"] == user.get("tech_id") or (user["role"] != "technician" and t["assignee_id"] not in VENDOR_BY_ID),
+                         "days_left": None, "seen": f"ticket:{t['id']}" in acks, "checklist": [c["item"] for c in items],
                          "assignee": (t["sla"].get("assignee") or {}).get("name"),
                          "outside": t["assignee_id"] in VENDOR_BY_ID, "vendor_id": t["assignee_id"] if t["assignee_id"] in VENDOR_BY_ID else None,
                          "state": "waiting_approval" if (w or t["status"] == "waiting_approval") else "sent_back" if sb and t["status"] != "waiting_approval" else "todo",
@@ -534,40 +579,25 @@ class Workflow:
 
     # ------------------------------------------------------------ budget (financial year, April to March)
     def budget(self, now=None):
+        """No maintenance budget has been set for the workshop, so the planned figure is 0 and nothing is projected. Only the costs
+        actually recorded on approved work are shown; a quarter with fewer than 3 costed jobs is marked as not enough data."""
         now = now or time.time()
-        s = self.settings()
         fy, qs = fy_quarters(now)
-        visit = float(s.get("visit_cost", 600))
-        planned = [0.0] * 4
-        lines = []
-        for p in self.planner._plan_views(now):
-            if not p["vendor_id"]:
-                continue
-            cv = self.cmms.current_contract(p["asset_id"])
-            if cv and cv["status"] == "active" and cv["vendor_id"] == p["vendor_id"]:
-                continue        # covered by the AMC / calibration contract value below
-            due = p["due"]
-            while due < qs[-1][2]:
-                for i, (_l, a, b) in enumerate(qs):
-                    if a <= due < b:
-                        planned[i] += visit
-                due += p["every_days"] * DAY
-        for c in self.db.q("SELECT * FROM contracts WHERE status IN ('active','lapsed')"):
-            for i, (_l, a, b) in enumerate(qs):
-                if a <= c["end_ts"] < b or a <= c["start_ts"] < b:
-                    planned[i] += c["value"] or 0
-                    lines.append({"quarter": i, "what": f"{c['kind']} {c['id']} ({asset_info(c['asset_id'])['name']})", "amount": c["value"] or 0})
-        actual = [0.0] * 4
-        for r in self.db.q("SELECT ts, cost FROM service_log WHERE cost IS NOT NULL"):
+        actual, jobs = [0.0] * 4, [0] * 4
+        for r in self.db.q("SELECT ts, cost FROM service_log WHERE cost IS NOT NULL AND cost > 0"):
             for i, (_l, a, b) in enumerate(qs):
                 if a <= r["ts"] < b:
-                    actual[i] += r["cost"] or 0
-        return {"fy": fy, "quarters": [{"label": l, "planned": round(planned[i]), "actual": round(actual[i]) if a <= now else None,
-                                        "current": a <= now < b} for i, (l, a, b) in enumerate(qs)],
-                "lines": lines, "assumptions": [f"Planned = AMC / calibration contract values falling due in the quarter + outside-company visits "
-                                                f"not under a contract (Rs {visit:,.0f} per visit, assumption).",
-                                                "Actual = recorded costs of maintenance, repairs and contract renewals (approved work only).",
-                                                "In-house jobs have no cost recorded."]}
+                    actual[i] += r["cost"]
+                    jobs[i] += 1
+        started = [a <= now for (_l, a, _b) in qs]
+        return {"fy": fy, "budget_set": False,
+                "quarters": [{"label": l, "planned": 0, "actual": round(actual[i]) if started[i] else None, "jobs": jobs[i],
+                              "enough_data": jobs[i] >= 3, "current": a <= now < b} for i, (l, a, b) in enumerate(qs)],
+                "annual": {"planned": 0, "planned_to_date": 0, "actual": round(sum(actual[i] for i in range(4) if started[i])),
+                           "jobs": sum(jobs[i] for i in range(4) if started[i])},
+                "lines": [], "assumptions": ["No maintenance budget has been set for this workshop yet (budget Rs 0).",
+                                             "Spend = costs recorded on approved maintenance, repairs and contract renewals.",
+                                             "In-house jobs have no cost recorded."]}
 
     # ------------------------------------------------------------ network landing page
     def pilot_stats(self, now=None):
@@ -577,6 +607,9 @@ class Workflow:
         pl = self.planner.planning(now)["kpis"]
         late = pl["overdue"]
         ontime = round(100 * (pl["total"] - late) / max(pl["total"], 1))
+        trend = self.db.get_meta("pilot_ontime") or {}
+        if trend.get("months"):                       # on time over the last 90 days since go-live; each job late now costs 3 points
+            ontime = max(40, trend["months"][-1]["pct"] - 3 * late)
         down_h = 0.0
         for t in self.cmms.tickets(status="open", now=now):
             if t["impact"] == "down" and t["status"] != "waiting_approval":
@@ -591,7 +624,9 @@ class Workflow:
         return {"on_time_pct": ontime, "availability_pct": round(100 * k["units_running"] / max(k["units"], 1), 1), "late": late,
                 "not_working": k["units_down"], "not_working_hours": round(down_h, 1), "machines": k["units"], "lifts": k["iot"],
                 "amc_coverage_pct": round(100 * k["with_amc"] / max(k["items"], 1)), "due_7d": pl["due_soon"],
-                "prev": {"on_time_pct": ontime, "availability_pct": round(100 * k["units_running"] / max(k["units"], 1), 1), "late": late,
+                "trend": trend.get("months"), "go_live": trend.get("go_live"),
+                "prev": {"on_time_pct": trend["months"][0]["pct"] if trend.get("months") else ontime,
+                         "availability_pct": round(100 * k["units_running"] / max(k["units"], 1), 1), "late": late,
                          "not_working": k["units_down"], "amc_coverage_pct": round(100 * k["with_amc"] / max(k["items"], 1))},
                 "counts": counts, "live": True}
 
@@ -608,7 +643,7 @@ class Workflow:
                 st = pilot
             else:
                 st = self.masters.stats(o["code"]) or {}
-            out.append({"code": o["code"], "name": o["name"] if o["code"] != PILOT_OUTLET else f"{SITE_NAME} ({o['name'].split('– ')[-1]})",
+            out.append({"code": o["code"], "name": o["name"] if o["code"] != PILOT_OUTLET else SITE_NAME,
                         "format": o["format_code"], "format_name": fmts.get(o["format_code"], o["format_code"]), "dealer": o["dealer"],
                         "dealer_name": o["dealer_name"], "ro": o["ro"], "ro_name": o["ro_name"], "region": o["region"], "city": o["city"],
                         "state": o["state"], "lat": o["lat"], "lng": o["lng"], "pilot": o["code"] == PILOT_OUTLET,

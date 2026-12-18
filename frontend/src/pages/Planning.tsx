@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { deleteJSON, getJSON, patchJSON, postJSON, usePoll, type Any } from '../api'
 import { ContractsPanel, RenewModal } from '../contracts'
-import { DataBadge, KpiCard } from '../components'
+import { KpiCard } from '../components'
 import { can, useSession } from '../auth'
 import { notifyChanged } from '../flow'
 import { dateYIST } from '../format'
@@ -218,24 +218,28 @@ export default function Planning() {
                   <select className="role-select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Equipment group">
                     <option value="">All groups</option>{groups.map((g) => <option key={g}>{g}</option>)}</select>
                   <div className="tabs">{STATES.map(([v, l]) => <button key={v} className={`tab ${state === v ? 'active' : ''}`} onClick={() => setState(v)}>{l}</button>)}</div>
-                  <DataBadge />
+                  
                 </div>
               )}
             </div>
             {tab === 'schedule' && (
               <div className="table-wrap" style={{ marginTop: 10 }}>
                 <table className="t">
-                  <thead><tr><th>Machine</th><th>Planned job</th><th>Repeats</th><th>Last done</th><th>Next due</th><th>Reminder</th><th>Done by</th><th></th></tr></thead>
+                  <thead><tr><th>Machine</th><th>Planned job</th><th>Repeats</th><th>Owner</th><th>Last done</th><th>Next due</th><th>Reminder</th><th></th></tr></thead>
                   <tbody>
                     {shown.map((p) => (
                       <tr key={p.id}>
                         <td><a href={`#/machine/${p.asset_id}`}><b>{p.asset.name}</b></a><div className="card-sub">{p.asset.location}</div></td>
                         <td style={{ maxWidth: 300 }}>{p.task}</td>
-                        <td>{p.every_label}</td>
+                        <td style={{ minWidth: 150 }}>{p.usage ? <>
+                          <div>{p.every_label}</div>
+                          <div className="usage-bar" title={`${p.usage.used} of ${p.usage.every} ${p.usage.unit} since the last greasing`}>
+                            <i style={{ width: `${Math.min(100, (p.usage.used / p.usage.every) * 100)}%` }} /></div>
+                          <div className="card-sub"><b>{p.usage.used} / {p.usage.every}</b> {p.usage.unit} used</div></> : p.every_label}</td>
+                        <td className="nowrap" title={p.owner?.name}>{p.owner ? <><b>{p.owner.short}</b><div className="card-sub">{p.owner.kind === 'outside' ? 'Outside company' : p.owner.role}</div></> : (p.vendor ?? 'In-house')}</td>
                         <td>{p.last_done.legacy ? <span className="tone-muted">~{dateYIST(p.last_done.ts)}</span> : <>{dateYIST(p.last_done.ts)}<div className="card-sub">{p.last_done.by}{p.last_done.has_proof ? ' · documents attached' : ''}</div></>}</td>
                         <td>{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} />{p.rescheduled && <div className="card-sub">rescheduled</div>}</td>
-                        <td>{p.remind_days} d before</td>
-                        <td>{p.vendor ?? 'In-house'}</td>
+                        <td>{p.remind_days ? `${p.remind_days} d before` : 'On the day'}</td>
                         <td><div className="row-actions">
                           {can(me, 'work.do') && <button className={`btn btn-sm ${p.state === 'overdue' || p.state === 'due_soon' ? 'btn-primary' : ''}`} onClick={() => setCompleting(p)}>Work done</button>}
                           {can(me, 'plan.change') && <button className="btn btn-sm" onClick={() => setEditing(p)}>Edit / change date</button>}

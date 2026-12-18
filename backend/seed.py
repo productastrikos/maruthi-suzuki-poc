@@ -9,12 +9,13 @@ import time
 from datetime import datetime
 
 from shared import physics as ph
-from shared.registry import IST, LIFT_IDS, WORK_END_H, WORK_START_H
+from shared.registry import EDGE_RULES, IST, LIFT_IDS, LIFT_IOT, WORK_END_H, WORK_START_H
 
 from .analytics import DAY, compute_baselines, day_start
 from .db import DB_PATH, Database
 from .governance import fill_plan_meta, seed_governance
 from .planner import export_user_data, import_user_data, seed_plans, seed_samples
+from .storyline import seed_story
 
 RNG_SEED = 20261202
 DOWN_LIFT = "GF-L02"         # the lift shown as down on the monitoring page
@@ -144,10 +145,10 @@ from shared.registry import VENDOR_BY_ID, assignee_info  # noqa: E402
 # ----------------------------------------------------------------------------- lift breakdown history
 # lift, days ago, hh, mm, hours to fix, category, title, root cause, action, assignee, source, parts, cost (INR)
 HISTORY = [
-    ("GF-L01", 168, 11, 5, 26, "Mechanical", "Drive belt worn – columns rising unevenly",
-     "Synchronising belt stretched and cracked; right carriage lagging the left by about 40 mm.",
-     "Drive belt and tensioner replaced, columns re-synchronised, load-tested at 2 t.", "V-05", "QR scan",
-     ["Synchronising belt", "Belt tensioner"], 3850),
+    ("GF-L01", 168, 11, 5, 26, "Mechanical", "Columns rising unevenly – right carriage lagging",
+     "Right-column encoder coupling slipping; the sync controller let the right carriage lag the left by about 40 mm.",
+     "Encoder coupling replaced, carriages re-synchronised, load-tested at 2 t.", "V-05", "QR scan",
+     ["Encoder coupling", "Sync controller recalibration"], 3850),
     ("GF-L02", 151, 15, 40, 9, "Electrical", "Lift not responding to UP command",
      "Motor contactor coil burnt; contacts pitted.", "Contactor replaced (32 A, 3-pole).", "T-02", "QR scan",
      ["Contactor 32 A 3-pole, 230 V coil"], 1450),
@@ -182,9 +183,10 @@ PM_TEXT = {
 }
 
 
-def seed(now=None, backlog_minutes=20, verbose=True):
+def seed(now=None, backlog_minutes=20, verbose=True, keep_user_data=True):
     now = now or time.time()
-    carried = export_user_data(DB_PATH)       # equipment, plans and completed services users created stay across re-seeds
+    # equipment, plans and completed services users created stay across re-seeds (not for the pitch reset: keep_user_data=False)
+    carried = export_user_data(DB_PATH) if keep_user_data else None
     for suffix in ("", "-wal", "-shm"):
         p = DB_PATH.with_name(DB_PATH.name + suffix)
         if p.exists():
@@ -207,11 +209,18 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     windows[DOWN_LIFT].append((fail_l02 - 120, now + DAY))
     dips_l02 = [at(-6, 12, 10, now), at(-3, 16, 45, now), at(-1, 11, 30, now)]
 
-    # ---- lift cycles
+    # ---- lift cycles (with the SME sensor kit's per-cycle metrics)
     rows = []
+    belt = HISTORY[0]                                       # GF-L01 sync failure: carriages drifted out of step first
+    belt_fail = at(-belt[1], belt[2], belt[3], now)
+    edge_rows = []
     for lid in LIFT_IDS:
         P = profiles[lid]
         r = random.Random(f"{RNG_SEED}-cycles-{lid}")
+        iot = LIFT_IOT[lid]
+        greased = sorted(D0 - g * DAY + 10.5 * 3600 for g in iot["greased_days_ago"])
+        wear_l, wear_r = iot["nut_wear_mm_day"]
+        buzz_last = 0
         for k in range(180, -1, -1):
             d0 = D0 - k * DAY
             sunday = datetime.fromtimestamp(d0 + 43200, IST).weekday() == 6
@@ -248,13 +257,42 @@ def seed(now=None, backlog_minutes=20, verbose=True):
                 if not blocked:
                     lock_ok = 1
                     pr = None                          # no hydraulic pressure on a screw-drive lift
-                    rows.append((lid, start, end, raise_s, None, None, None, motor_s,
-                                 energy, i * r.uniform(2.0, 2.5), pr, ph.load_from_pressure(pr) if pr else None,
-                                 lock_ok, None))
+                    last_g = max([g for g in greased if g <= start] or [start - 30 * DAY])
+                    dry = ph.dryness((start - last_g) / DAY)
+                    cf = ph.screw_current_factor(dry)
+                    i_raise = i * cf
+                    days_before = (now - start) / DAY
+                    sync = iot["sync_mm"] * r.gauss(1.15, 0.12)
+                    startup = 1.0 + (1.0 if r.random() < 0.25 else 0.0)
+                    if lid == belt[0] and belt_fail - 12 * DAY < start < belt_fail:     # encoder slipping before it failed
+                        x = 1 - (belt_fail - start) / (12 * DAY)
+                        sync += 13.0 * x ** 1.6
+                        startup += 1.5 * x
+                        if sync >= EDGE_RULES["sync_buzzer_mm"] and start - buzz_last > 6 * 3600:
+                            buzz_last = start
+                            edge_rows.append((lid, start + raise_s * 0.6, "BUZZER", "SYNC_BUZZER", round(sync, 1),
+                                              EDGE_RULES["sync_buzzer_mm"], "Carriages out of step: buzzer sounded"))
+                    hf = ph.VIB_HF_G * ph.hf_factor(dry) * r.gauss(1, 0.06)
+                    lower_run = lower_s
+                    checks = 2 if max_h > work_h else 1
+                    rows.append((lid, start, end, raise_s, speed, ph.FULL_STROKE_MM / speed, max_h, motor_s,
+                                 energy * cf, i_raise * r.uniform(2.0, 2.5), pr, ph.load_from_pressure(pr) if pr else None,
+                                 lock_ok, None, round(i_raise, 3), startup, round(ph.VIB_RMS_G * (1 + 0.5 * dry) * r.gauss(1, 0.05), 4),
+                                 round(hf, 4), sum(1 for _ in range(int(motor_s)) if r.random() < ph.noise_peak_p(dry)),
+                                 round(sync, 1), round(ph.AMBIENT_C + 11 + 4 * dry + motor_s / 40 + r.gauss(0, 1.2), 1),
+                                 round(ph.nut_gap_at(iot["nut_gap"][0], wear_l, days_before) + r.gauss(0, 0.02), 2),
+                                 round(ph.nut_gap_at(iot["nut_gap"][1], wear_r, days_before) + r.gauss(0, 0.02), 2),
+                                 round(motor_s - lower_run, 1), round(lower_run, 1), checks, checks))
                 t = end + r.uniform(10, 38) * 60 * gap_multiplier((end - d0) / 3600, sunday) * P.busy
     db.many("INSERT INTO sessions(lift_id, start_ts, end_ts, raise_s, rise_speed_mms, full_rise_s, max_height_mm, "
-            "motor_run_s, energy_kwh, peak_current_a, raise_pressure_bar, est_load_kg, lock_engaged, column_gap_mm) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+            "motor_run_s, energy_kwh, peak_current_a, raise_pressure_bar, est_load_kg, lock_engaged, column_gap_mm, "
+            "raise_current_a, startup_s, vib_rms_g, vib_hf_g, noise_peaks, sync_max_mm, motor_temp_max_c, nut_gap_l_mm, "
+            "nut_gap_r_mm, loaded_s, unloaded_s, latch_checks, latch_ok) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+    # the edge rule that stopped GF-L01 when the encoder let go: alarm, beacon and "Stop using"
+    edge_rows.append((belt[0], belt_fail - 300, "ALARM_STOP", "SYNC_STOP", 41.0, EDGE_RULES["sync_stop_mm"],
+                      "Carriages out of step beyond the stop limit: alarm, beacon and Stop using shown"))
+    db.many("INSERT INTO lift_events(lift_id, ts, kind, rule, value, limit_value, detail) VALUES(?,?,?,?,?,?,?)", edge_rows)
 
     baselines = compute_baselines(db, now)
 
@@ -292,7 +330,7 @@ def seed(now=None, backlog_minutes=20, verbose=True):
                        priority="P1", impact="down", category=cat, title=title, root_cause=rc, action_taken=act,
                        parts=parts, cost=cost, assignee_id=who, responded_at=resp, resolved_at=res,
                        closed_at=res + r.uniform(0.4, 2.5) * 3600,
-                       reported_by="Bay technician" if src == "QR scan" else "S!aP IoT rule")
+                       reported_by="Bay technician")
         evs = [(o, "opened", "Breakdown reported via QR tag scan by bay technician" if src == "QR scan"
                 else "Auto-raised from lift sensor alert", None),
                (o + r.uniform(4, 12) * 60, "assigned", f"Assigned to {name(who)}", "Service manager")]
@@ -313,11 +351,12 @@ def seed(now=None, backlog_minutes=20, verbose=True):
                     root_cause="R-phase supply voltage dropped to 182 V; the lift motor drew excess current on that phase "
                                "until the overload relay tripped.",
                     assignee_id="T-03", responded_at=fail_l02 + 26 * 60, reported_by="Bay technician", first_warning_at=dips_l02[0],
-                    evidence=[f"Motor current fell to 0 A while raising at {fmt_time(fail_l02)} (energy meter)",
-                              "R / Y / B voltage 182 / 237 / 235 V at the trip – R-phase 21% below normal (energy meter)",
-                              "R-phase motor current 6.9 A against 3.4 A normal for this load (energy meter CTs)",
-                              "Phase monitor relay tripped on under-voltage",
-                              f"3 R-phase voltage dips in the last 7 days, first on {fmt_date(dips_l02[0])}"])
+                    evidence=[f"Motor current fell to 0 A while raising at {fmt_time(fail_l02)} (motor CT)",
+                              "R / Y / B voltage 182 / 237 / 235 V at the trip – R-phase 21% below normal (motor CT)",
+                              "R-phase motor current 6.9 A against 3.4 A normal for this load (motor CT)",
+                              "Motor overload tripped on phase imbalance",
+                              f"3 R-phase voltage dips in the last 7 days, first on {fmt_date(dips_l02[0])}",
+                              "Left drive motor casing 84 °C at the trip (motor RTD); normal after a cycle is 45-50 °C"])
     t2["_events"] = [(fail_l02 + 240, "opened", "Breakdown reported via QR tag scan: lift stopped mid-rise, overload tripped", None),
                      (fail_l02 + 330, "assigned", f"Assigned to {name('T-03')}", "Service manager"),
                      (fail_l02 + 26 * 60, "in_progress", "Ramesh K (electrician) on site – overload relay reset; R-phase 186–196 V "
@@ -423,26 +462,26 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     # ================================================================ alerts
     alerts = []
 
-    def alert(lid, ts, sev, type_, title, detail, status, source="IoT rule", ticket=None, cleared=None):
+    def alert(lid, ts, sev, type_, title, detail, status, source="Lift check", ticket=None, cleared=None):
         alerts.append([lid, ts, sev, type_, source, title, detail, status, ticket, cleared])
 
     for i, ts in enumerate(dips_l02):
         v = (201, 199, 197)[i]
         alert(DOWN_LIFT, ts, "info", "VOLTAGE_DIP", f"R-phase dip to {v} V for 4 min",
-              f"R / Y / B = {v} / 236 / 235 V during workshop peak load. Recovered without a trip.", "resolved", "Energy meter",
+              f"R / Y / B = {v} / 236 / 235 V during workshop peak load. Recovered without a trip.", "resolved", "Drive motor (CT)",
               cleared=ts + 240)
     alert(DOWN_LIFT, fail_l02 - 9 * 60, "warning", "UNDER_VOLTAGE", "R-phase under-voltage (182 V)",
-          "R / Y / B = 182 / 237 / 235 V. The motor draws more current on the low phase and runs hot.", "open", "Energy meter")
+          "R / Y / B = 182 / 237 / 235 V. The motor draws more current on the low phase and runs hot.", "open", "Drive motor (CT)")
     alert(DOWN_LIFT, fail_l02, "critical", "MOTOR_TRIP", "Motor stopped mid-lift – overload tripped",
           "Motor current fell to 0 A while raising. R-phase current 6.9 A before the trip (normal 3.4 A).",
-          "open", "Energy meter", t2["id"])
+          "open", "Drive motor (CT)", t2["id"])
     db_meta_trip = {"lift_id": DOWN_LIFT, "ts": fail_l02, "v": [182, 237, 235], "i_r": 6.9, "i_normal": 3.4,
-                    "dips": dips_l02, "ticket": t2["id"]}
+                    "motor_temp_c": 84, "dips": dips_l02, "ticket": t2["id"]}
 
     for t in tickets:
         if t["asset_kind"] == "lift" and t["impact"] == "down" and t["status"] == "closed":
             alert(t["asset_id"], t["opened_at"], "critical", "BREAKDOWN", t["title"], t["root_cause"], "resolved",
-                  "QR report" if t["source"] == "QR scan" else "IoT rule", t["id"], t["resolved_at"])
+                  "QR report", t["id"], t["resolved_at"])
 
     # ================================================================ write
     db.many("INSERT INTO tickets(id, asset_id, asset_kind, opened_at, closed_at, status, source, priority, impact, category, "
@@ -465,10 +504,12 @@ def seed(now=None, backlog_minutes=20, verbose=True):
     seed_plans(db, now)
     seed_samples(db, now, tickets)
     seed_governance(db, now)
-    import_user_data(db, carried)
+    if carried:
+        import_user_data(db, carried)
     fill_plan_meta(db)
     db.set_meta("history_until", cutoff)
     db.set_meta("lift_trip", db_meta_trip)
+    seed_story(db, now)                       # the pitch storyline: approvals waiting, audit trail, pilot trend
     if verbose:
         print(f"history loaded: {len(rows)} lift cycles, {len(tickets)} tickets, {len(contracts)} contracts, "
               f"{len(alerts)} alerts (until {datetime.fromtimestamp(cutoff, IST):%d %b %H:%M})")

@@ -14,7 +14,9 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// installable as a phone app (PWA); needs HTTPS (or localhost)
+// The installable phone app lives at /app. Browsers that installed the old dashboard-wide worker get it removed.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => undefined) })
+  navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => {
+    if (!new URL(r.scope).pathname.endsWith('/app/')) r.unregister()
+  })).catch(() => undefined)
 }
