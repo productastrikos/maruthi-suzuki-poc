@@ -12,9 +12,10 @@ port only (no subdomain, no nginx block).
 | Backend | FastAPI platform – REST API + `/docs` | **4375** | https://maruthi-api.astrikos.xyz:8443 | `maruthi_be_4375` |
 | Gateway | Lift sensor gateways → posts to backend; status page | **4376** (127.0.0.1 only) | – (internal) | `maruthi_gw_4376` |
 
-The frontend build has two pages: the dashboard at `/` and the shop-floor phone app at **`/app/`**
-(`dist/app/index.html`, e.g. https://maruthi.astrikos.xyz:8443/app/). `serve -s` serves the folder as is; no extra
-rewrite is needed.
+The phone app lives at **`/app/`** (e.g. https://maruthi.astrikos.xyz:8443/app/). It is the same page as the dashboard:
+`src/main.tsx` opens the phone app when the address starts with `/app`, and assets are absolute (`/assets/…`), so
+`serve -s` (or nginx `try_files … /index.html`) answering `/app/` with `index.html` is all it needs. `dist/app/` only holds
+the phone app's manifest and service worker. After pulling: `cd frontend && npm run build && pm2 restart maruthi_3375`.
 
 Port registry row (append to §6 of the context): `| maruthi | 3375 | 4375 (+4376 internal) | live |`
 

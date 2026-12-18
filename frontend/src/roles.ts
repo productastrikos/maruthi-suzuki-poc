@@ -32,7 +32,6 @@ export function go(to: string) {
 
 export const isViewer = (u: Me | null) => !!u && VIEWER_ROLES.includes(u.role)
 
-/** Path of the phone app, relative to the dashboard page. */
-export const APP_PATH = './app/'
-/** Path of the dashboard, relative to the phone app page. */
-export const DASHBOARD_PATH = '../'
+/** The phone app and the dashboard (absolute: both are served by the same page). */
+export const APP_PATH = '/app/'
+export const DASHBOARD_PATH = '/'

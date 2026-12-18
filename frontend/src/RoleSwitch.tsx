@@ -70,7 +70,7 @@ export default function RoleSwitch() {
           })}
           {err && <div className="lg-error" style={{ margin: 4 }}>{err}</div>}
           <div className="role-menu-foot">
-            <a className="btn btn-sm" href="./app/" title="The shop-floor phone app">Phone app (/app)</a>
+            <a className="btn btn-sm" href="/app/" title="The shop-floor phone app">Phone app (/app)</a>
             <button className="btn btn-sm" onClick={signOut}><ILogout size={14} /> Sign out</button>
           </div>
         </div>

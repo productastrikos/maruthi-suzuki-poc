@@ -30,7 +30,7 @@ const APP_OPENS: Partial<Record<RoleKey, string>> = {
 function Hero({ app }: { app?: boolean }) {
   return (
     <aside className="lg-hero">
-      <img src={app ? '../astrikos-logo.png' : './astrikos-logo.png'} alt="Astrikos" className="lg-logo" />
+      <img src="/astrikos-logo.png" alt="Astrikos" className="lg-logo" />
       <div className="lg-hero-main">
         <div className="lg-kicker">{app ? 'Machine Care · phone app' : 'Intelligent Equipment Management'}</div>
         <h1>Every workshop machine,<br />maintained on time.</h1>

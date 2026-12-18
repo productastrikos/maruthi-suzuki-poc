@@ -203,7 +203,7 @@ export default function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <img src="./astrikos-logo.png" alt="Astrikos" className="brand-img" />
+          <img src="/astrikos-logo.png" alt="Astrikos" className="brand-img" />
           <div className="brand-title">Intelligent Equipment<br />Management System</div>
         </div>
         <nav className="nav">
