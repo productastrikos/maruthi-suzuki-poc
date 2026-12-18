@@ -8,20 +8,45 @@ export function KpiCard(props: {
   delta?: React.ReactNode; subs: { lbl: string; val: React.ReactNode }[]
   status: { text: string; tone: 'good' | 'warn' | 'bad' | 'muted' }; link?: string
 }) {
+  // the headline (title, number, status) stays in view; the breakdown opens on click
   return (
     <div className="card kpi">
       <div className="kpi-top"><span className="ico">{props.icon}</span>{props.title}<span className="delta">{props.delta}</span></div>
       <div className="kpi-value">{props.value}{props.unit && <small>{props.unit}</small>}</div>
-      <div className="kpi-subs">
-        {props.subs.map((s) => (
-          <div key={s.lbl}><div className="lbl">{s.lbl}</div><div className="val">{s.val}</div></div>
-        ))}
-      </div>
       <div className="kpi-foot">
         <span className={`tone-${props.status.tone}`}>● {props.status.text}</span>
-        {props.link && <a href={props.link}>VIEW DETAILS</a>}
+        {props.link && <a href={props.link}>VIEW →</a>}
       </div>
+      {props.subs.length > 0 && (
+        <details className="kpi-more">
+          <summary>Details</summary>
+          <div className="kpi-subs">
+            {props.subs.map((s) => (
+              <div key={s.lbl}><div className="lbl">{s.lbl}</div><div className="val">{s.val}</div></div>
+            ))}
+          </div>
+        </details>)}
     </div>
+  )
+}
+
+/** Row toggle: the main facts stay on the row, the rest opens underneath it. */
+export function useOpenRow() {
+  const [open, setOpen] = useState<string | null>(null)
+  return [open, (id: string) => setOpen((o) => (o === id ? null : id))] as const
+}
+
+export function MoreBtn({ open, onClick, label = 'More' }: { open: boolean; onClick: () => void; label?: string }) {
+  return <button type="button" className={`more-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={onClick}>{open ? 'Less' : label}<span className="more-caret">▾</span></button>
+}
+
+/** The details of one table row, shown under it when "More" is clicked. */
+export function DetailRow({ cols, items, children }: { cols: number; items: [string, React.ReactNode][]; children?: React.ReactNode }) {
+  return (
+    <tr className="detail-row"><td colSpan={cols}>
+      <div className="detail-kv">{items.filter(([, v]) => v != null && v !== '' && v !== false).map(([k, v]) => <div key={k}><span className="k">{k}</span><span>{v}</span></div>)}</div>
+      {children && <div className="row-actions" style={{ marginTop: 10 }}>{children}</div>}
+    </td></tr>
   )
 }
 

@@ -868,6 +868,15 @@ def _resolve_lift_alerts(asset_id):
 # Local all-in-one runs (run.py) set SERVE_FRONTEND=1 to serve the built dashboard here too.
 DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if os.environ.get("SERVE_FRONTEND") == "1" and DIST.exists():
+    @app.get("/app", include_in_schema=False)
+    @app.get("/app/{rest:path}", include_in_schema=False)
+    def phone_app(rest: str = ""):
+        """The phone app is the same page as the dashboard (src/main.tsx picks by path); real files under /app/ are served as is."""
+        f = (DIST / "app" / rest).resolve()
+        if rest and f.is_file() and DIST.resolve() in f.parents:
+            return FileResponse(f)
+        return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-cache"})
+
     app.mount("/", StaticFiles(directory=str(DIST), html=True), name="dashboard")
 else:
     @app.get("/", include_in_schema=False)

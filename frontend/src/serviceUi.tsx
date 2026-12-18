@@ -186,7 +186,7 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
           <optgroup label="Vendors">{who.filter((o) => o.type === 'vendor').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</optgroup>
         </select></div>
       <div className={`evidence-rule ${missing ? 'missing' : 'ok'}`}><b>Mandatory evidence:</b> {RULE_TEXT[rule]}
-        {rule === 'Photo+Checklist' && cur && <> · <a href={`./app/#/work?job=planned:${cur.id}`}>open in the phone app</a></>}</div>
+        {rule === 'Photo+Checklist' && cur && <> · <a href={`/app/#/work?job=planned:${cur.id}`}>open in the phone app</a></>}</div>
       {rule === 'Certificate' && <div className="field"><label>Certificate valid until</label><input type="date" value={certUntil} onChange={(e) => setCertUntil(e.target.value)} /></div>}
       {rule !== 'Photo+Checklist' && <ProofPicker files={files} setFiles={setFiles} cost={amount} required={rule === 'Bill' ? 'invoice' : 'certificate'} />}
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
@@ -226,7 +226,7 @@ export function RepairDoneModal({ ticket, onClose, onDone }: { ticket: Any; onCl
         <div className="field"><label>Repair cost (₹) · 0 if covered by AMC</label><input type="number" min="0" value={rc.cost} placeholder="0" onChange={(e) => setRc({ ...rc, cost: e.target.value })} /></div>
       </div>
       <div className={`evidence-rule ${missing ? 'missing' : 'ok'}`}><b>Mandatory evidence:</b> {RULE_TEXT[rule]}
-        {rule === 'Photo+Checklist' && <> · <a href={`./app/#/work?job=breakdown:${ticket.id}`}>open in the phone app</a></>}</div>
+        {rule === 'Photo+Checklist' && <> · <a href={`/app/#/work?job=breakdown:${ticket.id}`}>open in the phone app</a></>}</div>
       {rule === 'Bill' && <ProofPicker files={files} setFiles={setFiles} cost={amount} required="invoice" />}
       <div className="hint">"Not working" time stops at the fix time. The ticket closes and its alert clears only after someone else approves it.</div>
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}

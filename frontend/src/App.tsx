@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { postJSON, usePoll, type Any } from './api'
-import { can, setSession, useSession, type Me } from './auth'
+import { usePoll, type Any } from './api'
+import { can, useSession } from './auth'
 import { FlowCtx } from './flow'
 import { SHOW_IOT } from './config'
 import { initLang } from './i18n'
-import { IBell, ICalendar, ICheckCircle, IDatabase, IFile, IGrid, IHome, ILift, IReport, ISettings, ITicket, IUndo, IUsers, IPlus, IWrench } from './icons'
+import { IBell, ICalendar, ICheckCircle, IDatabase, IFile, IGrid, IHome, ILift, IReport, ISettings, ITicket, IUsers, IPlus, IWrench } from './icons'
 import { APP_PATH, FLOOR_ROLES, homeFor, isViewer } from './roles'
 import RoleSwitch from './RoleSwitch'
 import CommandCenter from './pages/CommandCenter'
@@ -62,7 +62,6 @@ export default function App() {
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/')
   const route = parts[0] || ''
   const outletUser = !!me && can(me, 'workshop.read')
-  const [resetting, setResetting] = useState(false)
   const flow = usePoll<Any>(me && can(me, 'workshop.read') ? '/api/v1/flow/summary' : null, 10000)
   const tsum = usePoll<Any>(me && can(me, 'workshop.read') ? '/api/v1/tickets/summary' : null, 15000)
   const reloadFlow = flow.reload
@@ -189,21 +188,11 @@ export default function App() {
   const viewer = isViewer(me)
   // HO / RO / admin reach the pilot outlet by drilling down from the map; its pages then show under "Outlet"
   const inOutlet = viewer && ['outlet', 'equipment', 'machine', 'planning', 'monitoring', 'tickets', 'ticket', 'service'].includes(route)
-  const resetDemo = async () => {
-    if (!window.confirm('Restore the frozen pitch dataset? Everything added while testing is removed and everyone else is signed out.')) return
-    setResetting(true)
-    try {
-      const r = await postJSON<{ token: string; user: Me }>('/api/v1/admin/reset-demo')
-      setSession(r.token, r.user)
-      window.location.hash = '#/landing'
-      window.location.reload()
-    } catch (e) { window.alert((e as Error).message); setResetting(false) }
-  }
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <img src="./astrikos-logo.png" alt="Astrikos" className="brand-img" />
+          <img src="/astrikos-logo.png" alt="Astrikos" className="brand-img" />
           <div className="brand-title">Intelligent Equipment<br />Management System</div>
         </div>
         <nav className="nav">
@@ -243,7 +232,6 @@ export default function App() {
           {can(me, 'users.invite') && item('#/users', route === 'users', <IUsers />, 'Users')}
           {can(me, 'master.edit') && item('#/onboarding/1', route === 'onboarding', <IPlus />, 'Dealer onboarding', <span className="badge b-slate" title="Proposed workflow">PROPOSED</span>)}
           {can(me, 'floor') && item(APP_PATH, false, <IWrench />, 'Phone app (/app)')}
-          {can(me, 'master.edit') && <button className="nav-item nav-reset" onClick={resetDemo} disabled={resetting}><IUndo /> {resetting ? 'Resetting…' : 'Reset demo'}</button>}
         </nav>
       </aside>
       <div className="main">

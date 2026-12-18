@@ -25,8 +25,8 @@ PILOT_OUTLET = "S01-01"
 SITE_NAME = os.environ.get("SITE_NAME", PILOT_SITE["name"])     # one place for the pilot site's name (shared/registry.py)
 
 ROLES = {   # labels are the REQ031 role names; the same name is the role's username on the sign-in page
-    "network_admin": {"label": "Network Admin", "level": "MSIL"},
-    "ho_viewer": {"label": "HO Viewer", "level": "MSIL"},
+    "network_admin": {"label": "HO - Network Admin", "level": "MSIL", "aliases": ["Network Admin"]},
+    "ho_viewer": {"label": "Executive View", "level": "MSIL", "aliases": ["HO Viewer", "Executive Viewer"]},
     "regional_viewer": {"label": "Regional Viewer", "level": "MSIL"},
     "dealer_admin": {"label": "Dealer Admin", "level": "Dealer"},
     "workshop_manager": {"label": "Workshop Manager", "level": "Outlet"},
@@ -64,7 +64,7 @@ INVITES = {"network_admin": list(ROLES), "dealer_admin": ["workshop_manager"],
            "workshop_manager": ["supervisor", "technician"]}
 
 DEMO_USERS = [   # id, name shown, person, role, phone, email, scope type, scope ref, technician-register id, username
-    ("U-ND", "Network Admin, ND", "ND network team", "network_admin", None, "nd.admin@msil.demo", "all", None, None, "nd.admin"),
+    ("U-ND", "HO - Network Admin, ND", "ND network team", "network_admin", None, "nd.admin@msil.demo", "all", None, None, "nd.admin"),
     ("U-DPM", "DPM Service, HO", "DPM Service", "ho_viewer", None, "dpm.service@msil.demo", "all", None, None, "ho.dpm"),
     ("U-RSM", "RSM, RO Bengaluru South", "RSM Bengaluru South", "regional_viewer", None, "rsm.blr@msil.demo", "ro", "RO-BLR", None, "regional.head"),
     ("U-DA", "Dealer Admin, Kalyani Motors", "Dealer Admin", "dealer_admin", "+919800000101", "dealer.s01@demo", "dealer", "S01", None, "dealer.admin"),
@@ -119,7 +119,7 @@ def _role_for_name(name):
     """The role whose name (or key) matches what was typed: "Workshop Manager", "workshop manager", "workshop_manager"."""
     k = _key(name)
     for role, info in ROLES.items():
-        if k and k in (_key(role), _key(info["label"])):
+        if k and k in (_key(role), _key(info["label"]), *(_key(a) for a in info.get("aliases", []))):
             return role
     return None
 
@@ -129,6 +129,7 @@ def seed_users(db: Database, now):
         db.x("INSERT OR IGNORE INTO users(id, name, person, role, phone, email, pw_hash, username, scope_type, scope_ref, tech_id, created_by, "
              "created_at, source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'seed')",
              (uid, name, person, role, phone, email, _pw(DEMO_PASSWORD), username, st, sref, tech, "Seed", now))
+        db.x("UPDATE users SET name=? WHERE id=? AND source='seed'", (name, uid))     # keep renamed demo accounts in step
 
 
 class Auth:

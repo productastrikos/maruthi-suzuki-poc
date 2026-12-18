@@ -574,7 +574,7 @@ table.plan-edit td { vertical-align: middle; padding: 6px 8px; }
 .india-dot { cursor: pointer; }
 .outlet-card { margin: 10px 16px 16px; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: #fff; display: grid; gap: 4px; }
 .pilot-card { border-color: #c9d7f7; background: #f5f8ff; }
-.benefits .benefit-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px 16px; }
+.benefits .benefit-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 12px 16px; }
 .benefit-row > div { display: grid; gap: 2px; background: #fffaf0; border: 1px dashed #f5d9a8; border-radius: 12px; padding: 12px; }
 .benefit-v { font-size: 22px; font-weight: 800; }
 .benefit-l { color: var(--muted); font-size: 12.5px; }
@@ -980,10 +980,11 @@ table.t td { font-size: 13px; }
 .bk-v { font-size: 32px; font-weight: 800; letter-spacing: -.5px; line-height: 1.1; }
 .bk-v small { font-size: 16px; font-weight: 700; color: var(--muted); margin-left: 2px; }
 .bk-l { font-size: 13.5px; font-weight: 600; color: #3c4452; }
+.bk-x { font-size: 13px; font-weight: 700; color: var(--text); margin: 2px 0 1px; }
 .big-kpi .trend { font-size: 12px; }
 .pilot-card { display: block; color: inherit; text-decoration: none; }
 .pilot-card:hover { border-color: #9db8ec; text-decoration: none; }
-.pilot-trend { display: flex; gap: 14px; align-items: flex-end; padding: 4px 16px 14px; height: 80px; }
+.pilot-trend { display: flex; gap: 14px; align-items: flex-end; padding: 10px 16px 14px; }
 .pilot-trend span { display: grid; justify-items: center; gap: 3px; font-size: 11.5px; color: var(--muted); }
 .pilot-trend i { width: 26px; border-radius: 5px 5px 0 0; display: block; }
 .pilot-trend b { font-size: 12px; color: var(--text); }
@@ -1368,3 +1369,23 @@ table.t.eq .row-actions { flex-wrap: nowrap; }
 .lg-go2 { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; }
 .lg-demo2 { margin-top: 18px; text-align: center; color: #64748b; font-size: 12.5px; line-height: 1.55; }
 .adm-samples-h { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
+
+/* Less on screen: KPI breakdowns and row details open on click */
+.kpi-more { font-size: 12px; }
+.kpi-more > summary { cursor: pointer; color: var(--muted); font-weight: 600; list-style: none; user-select: none; }
+.kpi-more > summary::-webkit-details-marker { display: none; }
+.kpi-more > summary::after { content: ' ▾'; font-size: 10px; }
+.kpi-more[open] > summary::after { content: ' ▴'; }
+.kpi-more .kpi-subs { margin-top: 6px; flex-wrap: wrap; }
+.more-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--card); color: var(--muted); border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.more-btn:hover { color: var(--text); border-color: #9db8ec; }
+.more-btn .more-caret { font-size: 10px; transition: transform .15s; }
+.more-btn.on .more-caret { transform: rotate(180deg); }
+.detail-row > td { background: #f7f9fd; border-top: 0; padding: 10px 16px 14px; }
+.detail-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 18px; }
+.detail-kv > div { display: grid; gap: 2px; font-size: 13px; }
+.detail-kv .k { font-size: 10.5px; font-weight: 700; color: var(--faint); letter-spacing: .05em; text-transform: uppercase; }
+.alert-more { margin-top: 8px; padding: 10px 12px; background: #f7f9fd; border-radius: 10px; display: grid; gap: 6px; }
+.lift-more-bar { display: flex; justify-content: center; padding: 4px 0 12px; }
+tr.row-click { cursor: pointer; }
+tr.row-click:hover > td { background: #fafbfe; }

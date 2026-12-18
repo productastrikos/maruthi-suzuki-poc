@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { StatusChip } from '../status'
 import { usePoll, type Any } from '../api'
-import { KpiCard } from '../components'
+import { DetailRow, KpiCard, MoreBtn, useOpenRow } from '../components'
 import { can, useFileUrl, useSession } from '../auth'
 import { dateYIST, dateTimeIST, duration, inr, inrShort } from '../format'
 import { IFile, IRupee, ITicket, IWrench } from '../icons'
@@ -18,6 +18,7 @@ export default function ServiceRecords() {
   const me = useSession()
   const file = useFileUrl()
   const initial = (new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab') as Tab) || 'awaiting'
+  const [openRow, toggleRow] = useOpenRow()
   const [tab, setTab] = useState<Tab>(['awaiting', 'approval', 'done', 'docs'].includes(initial) ? initial : 'awaiting')
   const waiting = usePoll<Any>('/api/v1/waiting-approval', 15000)
   const wItems: Any[] = waiting.data?.items ?? []
@@ -49,7 +50,7 @@ export default function ServiceRecords() {
       <div className="page-head">
         <div>
           <h2>Maintenance Completion</h2>
-          <div className="sub">Record repairs and planned maintenance as done · invoices, delivery challans, POs and reports can be attached where available</div>
+          <div className="sub">Mark repairs and planned maintenance as done. Click a row for the details.</div>
         </div>
       </div>
 
@@ -100,20 +101,26 @@ export default function ServiceRecords() {
             <div className="group-lbl" style={{ padding: '10px 16px 0' }}>Breakdown repairs</div>
             <div className="table-wrap">
               <table className="t">
-                <thead><tr><th>Ticket</th><th>Equipment</th><th>Issue</th><th>Status</th><th>Assigned to</th><th className="num">Open for</th><th></th></tr></thead>
+                <thead><tr><th>Machine</th><th>Problem</th><th>Status</th><th className="num">Open for</th><th></th></tr></thead>
                 <tbody>
                   {breakdowns.map((t) => (
-                    <tr key={t.id}>
-                      <td className="mono"><a href={`#/ticket/${t.id}`}>{t.id}</a><div className="card-sub">{dateTimeIST(t.opened_at)}</div></td>
+                    <Fragment key={t.id}>
+                    <tr className="row-click" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) toggleRow(t.id) }}>
                       <td><b>{t.asset.name}</b><div className="card-sub">{t.asset.location}</div></td>
-                      <td>{t.title}<div className="card-sub"><Priority p={t.priority} /> <Impact i={t.impact} /></div></td>
+                      <td>{t.title}<div className="card-sub"><Impact i={t.impact} /></div></td>
                       <td><TicketStatus s={t.status} /></td>
-                      <td>{t.sla.assignee ? t.sla.assignee.name : <span className="badge b-red">UNASSIGNED</span>}</td>
                       <td className="num">{duration(t.age_s)}</td>
-                      <td><div className="row-actions">{t.status === 'waiting_approval' ? <button className="btn btn-sm" onClick={() => setTab('approval')}>Waiting for approval</button>
+                      <td><div className="row-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>{t.status === 'waiting_approval' ? <button className="btn btn-sm" onClick={() => setTab('approval')}>Waiting for approval</button>
                         : can(me, 'work.do') && <button className="btn btn-sm btn-primary" onClick={() => setResolving(t)}>Send for approval</button>}
-                        <a className="btn btn-sm" href={`#/ticket/${t.id}`}>Open</a></div></td>
-                    </tr>))}
+                        <MoreBtn open={openRow === t.id} onClick={() => toggleRow(t.id)} /></div></td>
+                    </tr>
+                    {openRow === t.id && (
+                      <DetailRow cols={5} items={[
+                        ['Ticket', <><a className="mono" href={`#/ticket/${t.id}`}>{t.id}</a> · opened {dateTimeIST(t.opened_at)}</>],
+                        ['Priority', <Priority p={t.priority} />],
+                        ['Assigned to', t.sla.assignee ? t.sla.assignee.name : <span className="badge b-red">UNASSIGNED</span>],
+                      ]}><a className="btn btn-sm" href={`#/ticket/${t.id}`}>Open ticket</a></DetailRow>)}
+                    </Fragment>))}
                 </tbody>
               </table>
               {awaiting.data && !breakdowns.length && <div className="empty">No open breakdowns.</div>}
@@ -141,17 +148,26 @@ export default function ServiceRecords() {
         {tab === 'approval' && (
           <div className="table-wrap" style={{ padding: '4px 0 10px' }}>
             <table className="t">
-              <thead><tr><th>Machine</th><th>Work</th><th>Done by</th><th>Evidence</th><th>Waiting</th><th>Who approves</th><th></th></tr></thead>
+              <thead><tr><th>Machine</th><th>Work</th><th>Waiting</th><th></th></tr></thead>
               <tbody>{wItems.map((w) => (
-                <tr key={w.id}>
-                  <td><b>{w.asset.name}</b><div className="card-sub">{w.ticket_id ? `Repair · ${w.ticket_id}` : 'Planned maintenance'}</div></td>
-                  <td style={{ maxWidth: 360 }}>{w.task ?? w.problem}{w.cost ? <div className="card-sub">Bill {inrShort(w.cost)}</div> : null}</td>
-                  <td>{w.done_by}<div className="card-sub">sent by {w.submitted_by_name}</div></td>
-                  <td>{w.evidence.map((e: string, i: number) => <span key={i} className="chip">{e === 'photo' ? 'Photo (in-app)' : e === 'invoice' ? 'Bill' : e}</span>)}</td>
+                <Fragment key={w.id}>
+                <tr className="row-click" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) toggleRow(w.id) }}>
+                  <td><b>{w.asset.name}</b><div className="card-sub">{w.ticket_id ? 'Repair' : 'Planned maintenance'}</div></td>
+                  <td style={{ maxWidth: 420 }}>{w.task ?? w.problem}</td>
                   <td><StatusChip kind={w.late ? 'late' : 'waiting'} text={`${w.waiting_h} h`} /></td>
-                  <td className="card-sub">{w.approver}</td>
-                  <td>{can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href={`#/approvals?id=${w.id}`}>Open</a>}</td>
-                </tr>))}</tbody>
+                  <td><div className="row-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+                    {can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href={`#/approvals?id=${w.id}`}>Open</a>}
+                    <MoreBtn open={openRow === w.id} onClick={() => toggleRow(w.id)} /></div></td>
+                </tr>
+                {openRow === w.id && (
+                  <DetailRow cols={4} items={[
+                    ['Ticket', w.ticket_id ? <a className="mono" href={`#/ticket/${w.ticket_id}`}>{w.ticket_id}</a> : null],
+                    ['Bill', w.cost ? inrShort(w.cost) : null],
+                    ['Done by', <>{w.done_by} · sent by {w.submitted_by_name}</>],
+                    ['Evidence', w.evidence.map((e: string, i: number) => <span key={i} className="chip">{e === 'photo' ? 'Photo (in-app)' : e === 'invoice' ? 'Bill' : e}</span>)],
+                    ['Who approves', w.approver],
+                  ]} />)}
+                </Fragment>))}</tbody>
             </table>
             {waiting.data && !wItems.length && <div className="empty">Nothing is waiting for approval.</div>}
           </div>
@@ -160,18 +176,25 @@ export default function ServiceRecords() {
         {tab === 'done' && (
           <div className="table-wrap" style={{ marginTop: 10 }}>
             <table className="t">
-              <thead><tr><th>Date</th><th>Equipment</th><th>Work</th><th>Type</th><th>Done by</th><th className="num">Cost</th><th>Documents</th></tr></thead>
+              <thead><tr><th>Date</th><th>Machine</th><th>Work</th><th className="num">Cost</th><th></th></tr></thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={r.id}>
+                  <Fragment key={r.id}>
+                  <tr className="row-click" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) toggleRow(r.id) }}>
                     <td style={{ whiteSpace: 'nowrap' }}>{dateYIST(r.ts)}</td>
                     <td><b>{r.asset.name}</b><div className="card-sub">{r.asset.location}</div></td>
-                    <td style={{ maxWidth: 420 }}>{r.summary}{r.ticket_id && <div className="card-sub"><a href={`#/ticket/${r.ticket_id}`} className="mono">{r.ticket_id}</a></div>}</td>
-                    <td><span className={`badge ${KIND_TONE[r.kind] || 'b-slate'}`}>{r.kind.toUpperCase()}</span></td>
-                    <td>{r.by}</td>
+                    <td style={{ maxWidth: 460 }}>{r.summary}</td>
                     <td className="num">{r.cost ? inr(r.cost) : '—'}</td>
-                    <td>{r.proofs.length ? <ProofChips proofs={r.proofs} /> : <span className="tone-muted">—</span>}</td>
-                  </tr>))}
+                    <td style={{ textAlign: 'right' }}><MoreBtn open={openRow === r.id} onClick={() => toggleRow(r.id)} /></td>
+                  </tr>
+                  {openRow === r.id && (
+                    <DetailRow cols={5} items={[
+                      ['Type', <span className={`badge ${KIND_TONE[r.kind] || 'b-slate'}`}>{r.kind.toUpperCase()}</span>],
+                      ['Done by', r.by],
+                      ['Ticket', r.ticket_id ? <a href={`#/ticket/${r.ticket_id}`} className="mono">{r.ticket_id}</a> : null],
+                      ['Documents', r.proofs.length ? <ProofChips proofs={r.proofs} /> : 'None'],
+                    ]} />)}
+                  </Fragment>))}
               </tbody>
             </table>
             {records.data && !shown.length && <div className="empty">No maintenance records match.</div>}

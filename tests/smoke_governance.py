@@ -54,7 +54,7 @@ with TestClient(appmod.app) as c:
           "username + password (regional head)")
     check(c.post("/api/v1/auth/login", json={"username": "technician", "password": "Astrikos2026"}).json()["user"]["role"] == "technician",
           "outlet staff can also use username + password")
-    for name, role in (("Workshop Manager", "workshop_manager"), ("network admin", "network_admin"), ("HO Viewer", "ho_viewer"),
+    for name, role in (("Workshop Manager", "workshop_manager"), ("network admin", "network_admin"), ("HO Viewer", "ho_viewer"), ("Executive View", "ho_viewer"), ("HO - Network Admin", "network_admin"),
                        ("Regional Viewer", "regional_viewer"), ("Dealer Admin", "dealer_admin"), ("Supervisor", "supervisor")):
         r = c.post("/api/v1/auth/login", json={"username": name, "password": "Astrikos2026"})
         check(r.status_code == 200 and r.json()["user"]["role"] == role, f"role name '{name}' + Astrikos2026 signs in as {role}")
@@ -192,7 +192,7 @@ with TestClient(appmod.app) as c:
     res = c.post("/api/v1/master/upload", headers=N, json={"data": base64.b64encode(write_xlsx(good)).decode()}).json()
     check(res["state"] == "ready" and res["diff"]["types"]["added"] == ["TYRE-PRES"], "fixed upload previews 1 added type")
     v = c.post(f"/api/v1/master/uploads/{res['id']}/publish", headers=N, json={"notes": "test"}).json()
-    check(v["id"] == 2 and v["published_by"].startswith("Network Admin"), "publish creates version 2 with publisher")
+    check(v["id"] == 2 and v["published_by"].startswith("HO - Network Admin"), "publish creates version 2 with publisher")
     nr = c.get("/api/v1/master/allowed-types?outlet=S01-15", headers=D).json()
     codes = {t["type_code"] for t in nr["types"]}
     check(nr["format"]["code"] == "NEXA_RURAL" and "ALIGN" not in codes and "LIFT-2P" in codes,

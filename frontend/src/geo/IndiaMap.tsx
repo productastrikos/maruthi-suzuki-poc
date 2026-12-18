@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Any } from '../api'
 
-const MAP_URL = './maps/india_official.geojson'
+const MAP_URL = '/maps/india_official.geojson'
 export const onTimeColor = (p: number) => (p >= 90 ? '#16a34a' : p >= 75 ? '#f59e0b' : '#e11d48')
 
 type Feature = { geometry: { type: string; coordinates: Any }; properties?: Any }

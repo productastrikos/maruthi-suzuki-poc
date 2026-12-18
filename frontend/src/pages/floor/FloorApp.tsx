@@ -93,7 +93,7 @@ function SidePanel() {
   if (!me) return null
   return (
     <aside className="fl-side">
-      <img src="../astrikos-logo.png" alt="Astrikos" className="fl-side-logo" />
+      <img src="/astrikos-logo.png" alt="Astrikos" className="fl-side-logo" />
       <div className="fl-side-kicker">{t('side.kicker')}</div>
       <h2>Machine Care</h2>
       <div className="fl-side-qrbox">

@@ -3,7 +3,7 @@ import type { Me, RoleKey } from './auth'
 
 /** REQ031 role names. The same name is the role's username on the sign-in page (password Astrikos2026 in the demo). */
 export const ROLE_LABEL: Record<RoleKey, string> = {
-  network_admin: 'Network Admin', ho_viewer: 'HO Viewer', regional_viewer: 'Regional Viewer', dealer_admin: 'Dealer Admin',
+  network_admin: 'HO - Network Admin', ho_viewer: 'Executive View', regional_viewer: 'Regional Viewer', dealer_admin: 'Dealer Admin',
   workshop_manager: 'Workshop Manager', supervisor: 'Supervisor', technician: 'Technician',
 }
 export const ROLE_ORDER: RoleKey[] = ['network_admin', 'ho_viewer', 'regional_viewer', 'dealer_admin', 'workshop_manager', 'supervisor', 'technician']
@@ -32,7 +32,6 @@ export function go(to: string) {
 
 export const isViewer = (u: Me | null) => !!u && VIEWER_ROLES.includes(u.role)
 
-/** Path of the phone app, relative to the dashboard page. */
-export const APP_PATH = './app/'
-/** Path of the dashboard, relative to the phone app page. */
-export const DASHBOARD_PATH = '../'
+/** The phone app and the dashboard (absolute: both are served by the same page). */
+export const APP_PATH = '/app/'
+export const DASHBOARD_PATH = '/'

@@ -1,13 +1,7 @@
-// Entry of the shop-floor phone app, served at /app (app/index.html). The dashboard is the other page (index.html, /).
+// The shop-floor phone app, shown when the address starts with /app (main.tsx picks it). One page serves both the dashboard
+// and the phone app, so any static host with a single-page fallback (serve -s, nginx try_files) serves /app correctly.
 // Both share the sign-in session (same site), so a technician signed in on the dashboard opens /app directly.
-import { StrictMode, useEffect, useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import '@fontsource/inter/400.css'
-import '@fontsource/inter/500.css'
-import '@fontsource/inter/600.css'
-import '@fontsource/inter/700.css'
-import '@fontsource/inter/800.css'
-import './styles.css'
+import { useEffect, useState } from 'react'
 import { can, clearSession, useSession } from './auth'
 import { initLang } from './i18n'
 import { IGrid, ILogout } from './icons'
@@ -25,7 +19,7 @@ function useHash() {
   return hash
 }
 
-function MobileApp() {
+export default function MobileApp() {
   const hash = useHash()
   const me = useSession()
   useEffect(() => { initLang(me?.id, me?.lang) }, [me?.id, me?.lang])
@@ -47,15 +41,4 @@ function MobileApp() {
     )
   }
   return <FloorApp parts={['app', ...parts]} />
-}
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <MobileApp />
-  </StrictMode>,
-)
-
-// installable as a phone app (PWA) with its own scope (/app/); needs HTTPS (or localhost)
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => undefined) })
 }
