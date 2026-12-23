@@ -68,6 +68,11 @@ with TestClient(appmod.app) as c:
     check("IoT rule" not in str(m) and "raised by" not in str(m).lower() and "Energy meter" not in str(m), "no raised-by-IoT wording and no energy meter in the lift view")
     check(L1["health"]["tone"] == "bad" if any(k["tone"] == "bad" for k in L1["components"]) else True, "any Act now component makes the lift Act now")
     check(0 <= L1["health"]["score"] <= 100 and L1["health"]["reasons"], f"health score {L1['health']['score']} with reasons")
+    for L_ in (L1, L2):    # the simple rule: 100 - 10 per part on Watch - 30 per part on Act now; status = the worst part
+        w_ = sum(k["tone"] == "warn" for k in L_["components"])
+        a_ = sum(k["tone"] == "bad" for k in L_["components"])
+        check(L_["health"]["score"] == max(0, 100 - 10 * w_ - 30 * a_), f"{L_['id']} score {L_['health']['score']} = 100 - 10x{w_} - 30x{a_}")
+    check(L2["health"]["status"] == "Out of use" and L2["health"]["tone"] == "bad", "GF-L02 with an open breakdown ticket shows Out of use")
     check(L1["live"]["gap_l"] is not None and L1["live"]["diff"] is not None and L1["live"]["temp_l"] is not None,
           "live nut gap, carriage differential and motor temperature")
     check(L1["live"]["cycles_total"] and L1["live"]["cycles_total"] >= 18240, f"reed-switch cycle counter {L1['live']['cycles_total']}")
@@ -100,7 +105,7 @@ with TestClient(appmod.app) as c:
     L1b = next(x for x in c.get("/api/v1/monitoring/lifts", headers=W).json()["lifts"] if x["id"] == "GF-L01")
     scr = next(k for k in L1b["components"] if k["key"] == "screws")
     check(scr["tone"] == "good" and L1b["lube"]["cycles_since"] == 0 and not L1b["lube"]["trigger"],
-          f"after approval: screws Good, 0 / 500 cycles, work order cleared ({scr['score']}, {L1b['lube']['cycles_since']})")
+          f"after approval: screws Good, 0 / 500 cycles, work order cleared ({scr['status']}, {L1b['lube']['cycles_since']})")
 
     # ---- edge rule: buzzer at 15 mm differential (test hook), Stop-using alarm at 20 mm opens a breakdown ticket
     r = c.post("/api/v1/monitoring/lifts/GF-L01/edge-test", headers=W, json={"kind": "sync"})

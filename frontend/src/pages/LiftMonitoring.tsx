@@ -51,10 +51,11 @@ function Component({ c }: { c: Any }) {
           <span className="iot-comp-name">{c.name}</span>
           <span className="card-sub iot-comp-line">{c.headline}</span>
         </span>
-        <span className="iot-score" style={{ color: TONE_COLOR[c.tone] }}>{c.score}</span>
+        <span className="iot-score iot-points" style={{ color: TONE_COLOR[c.tone] }} title="Points this part takes off the lift's 100">{c.points ? `−${c.points}` : '0'}</span>
       </button>
       <div className="iot-comp-verdict"><Verdict tone={c.tone} text={c.status} /><span className="iot-more">{open ? 'Hide' : 'Why?'}</span></div>
       {open && <>
+        {c.rule && <div className="iot-rule">{c.rule}</div>}
         <ul className="iot-reasons">{c.reasons.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul>
         <div className="iot-metrics">{c.metrics.map((m: Any) => <Metric key={m.label} m={m} />)}</div>
         <div className="card-sub">{c.sensor} · watches for: {c.failure.toLowerCase()}</div>
@@ -153,10 +154,11 @@ function LiftHealth({ l, data }: { l: Any; data: Any }) {
           <div className="card-title">{l.name}</div>
           <div className="card-sub">{l.make} · {l.model} · {l.location} · {l.status_label}{l.since ? ` since ${dateTimeIST(l.since)}` : ''}</div>
         </div>
-        <HealthRing value={h.score} />
+        <HealthRing value={h.score} tone={h.tone} />
         <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
           <span className="card-sub">Health score</span>
           <Verdict tone={h.tone} text={h.status} big />
+          {h.formula && <span className="iot-formula" title="Every part starts Good. A part on Watch takes 10 points off, a part on Act now 30. The lift's status is its worst part.">{h.formula}</span>}
         </div>
       </div>
       {l.summary && (
@@ -338,7 +340,7 @@ function Sensors({ data }: { data: Any }) {
             <thead><tr><th>Component</th><th>Common failure mode</th><th>Recommended IoT sensor</th><th>Metric monitored</th>{lifts.map((l) => <th key={l.id}>{l.id}</th>)}</tr></thead>
             <tbody>{data.components.map((c: Any) => (
               <tr key={c.key}><td><b>{c.name}</b></td><td>{c.failure}</td><td>{c.sensor}</td><td>{c.metric}</td>
-                {lifts.map((l) => { const k = l.components.find((x: Any) => x.key === c.key); return <td key={l.id}>{k && <Verdict tone={k.tone} text={`${k.score} ${k.status}`} />}</td> })}</tr>))}
+                {lifts.map((l) => { const k = l.components.find((x: Any) => x.key === c.key); return <td key={l.id}>{k && <Verdict tone={k.tone} text={k.status} />}</td> })}</tr>))}
             </tbody>
           </table>
         </div>
@@ -396,7 +398,7 @@ export default function LiftMonitoring() {
       <div className="page-head">
         <div>
           <h2>Two-post lift monitoring</h2>
-          <div className="sub">{lifts.map((l) => l.id).join(' and ')} · health of each lift. Click a part for the details.</div>
+          <div className="sub">{lifts.map((l) => l.id).join(' and ')} · each part is Good, Watch or Act now. Health score = 100, minus 10 for each part on Watch and 30 for each part on Act now. Click a part for its rule.</div>
         </div>
         <div className="tabs" role="tablist">
           {([['health', 'Lift health'], ['trends', 'Trends'], ['sensors', 'Sensors & architecture']] as [Tab, string][]).map(([t, label]) => (

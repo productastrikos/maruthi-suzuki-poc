@@ -7,7 +7,7 @@ Edge rules (on the gateway) .... simulator/lift_agent.py: buzzer at 15 mm carria
 Immediate cloud rules .......... backend/engine.py: nut gap, motor temperature, sync drift, safety-latch verification
 Predictive cloud rules ......... here: motor-current creep against the lift's own baseline (dry lead screws / worn nuts),
                                  greasing every 500 lift cycles or earlier on friction, over-utilisation, nut-wear forecast
-Health score ................... here: 0-100 per component and overall, always with the reasons behind it
+Health score ................... here: Good / Watch / Act now per part; lift score = 100 - 10 per Watch - 30 per Act now
 A critical alert opens a breakdown ticket (engine.AUTO_TICKET, wired in app.py).
 """
 import statistics
@@ -34,11 +34,15 @@ def _pct(v, p):
     return v[min(len(v) - 1, max(0, int(round(p * (len(v) - 1)))))]
 
 
-def _tone(score):
-    return "good" if score >= 80 else "warn" if score >= 60 else "bad"     # same bands as the health ring
-
-
 STATUS_WORD = {"good": "Good", "warn": "Watch", "bad": "Act now"}
+POINTS = {"good": 0, "warn": 10, "bad": 30}          # points a part takes off the lift's 100
+# limits that are not in the SME's plan, kept in one place (to be confirmed on the pilot lifts)
+SIMPLE_LIMITS = {
+    "nut_watch_mm": 2.0,          # nut gap: Watch below this (Act now below CLOUD_RULES nut_gap_replace_mm, 1.5 mm)
+    "vib_act_x": 2.5,             # friction vibration: Act now at this multiple of baseline (Watch at lube_friction_hf_x, 1.6x)
+    "sync_watch_mm": 10.0,        # carriage difference: Watch at this (Act now at the 15 mm buzzer limit)
+    "usage_watch_share": 0.75,    # busiest day above 75% of the rated cycles = Watch (above 100% = Act now)
+}
 
 
 def _fmt_int(n):
@@ -137,127 +141,122 @@ class LiftIoT:
         slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else 0.0
         return -slope if slope < 0 else 0.0
 
-    # ------------------------------------------------------------------ health score with reasons
+    # ------------------------------------------------------------------ health: a traffic light per part, one simple score
+    # Each part is Good, Watch or Act now from one plain rule with two limits (SIMPLE_LIMITS). The lift's status is its worst
+    # part; its score is 100, minus 10 for every part on Watch and 30 for every part on Act now. No weights, no blending.
     def components(self, lid, now=None):
         now = now or time.time()
         st = self.stats(lid, now)
         L = self.e.lifts[lid]
         active = {t for (l, t) in self.e.active_alerts if l == lid}
-        R = CLOUD_RULES
+        R, S = CLOUD_RULES, SIMPLE_LIMITS
         out = []
 
-        # load & safety nuts
+        def level(watch, act):
+            return "bad" if act else "warn" if watch else "good"
+
+        # load & safety nuts: the smallest gap between load nut and safety nut
         g = st["gap_min"]
         if g is None:
-            s_n, head, why = 70, "No reading yet", ["No nut-gap reading received from this lift"]
+            t_n, head, why = "warn", "No reading yet", ["No nut-gap reading received from this lift"]
         else:
-            if g >= 3.0:                                  # above the replace limit the score stays in Good / Watch
-                s_n = 100
-            elif g >= R["nut_gap_replace_mm"]:
-                s_n = 60 + (g - R["nut_gap_replace_mm"]) / (3.0 - R["nut_gap_replace_mm"]) * 40
-            else:
-                s_n = max(5, 59 * (g - R["nut_gap_stop_mm"]) / (R["nut_gap_replace_mm"] - R["nut_gap_stop_mm"]))
+            t_n = level(g < S["nut_watch_mm"], g < R["nut_gap_replace_mm"] or "NUT_SETTLED" in active)
             side = "Right" if (st["gap_r"] or 9) <= (st["gap_l"] or 9) else "Left"
             head = f"Gap L {st['gap_l']:.1f} / R {st['gap_r']:.1f} mm"
-            why = [f"{side} nut gap {g:.1f} mm: new {R['nut_gap_new_mm']:.1f} mm, replace below {R['nut_gap_replace_mm']} mm, "
-                   f"stop at {R['nut_gap_stop_mm']} mm"]
+            why = [f"{side} nut gap {g:.1f} mm: Good above {S['nut_watch_mm']:.1f} mm, Act now below {R['nut_gap_replace_mm']} mm "
+                   f"(new nut {R['nut_gap_new_mm']:.1f} mm, stop at {R['nut_gap_stop_mm']} mm)"]
             if st["days_to_replace"] is not None:
                 d = st["days_to_replace"]
                 why.append(f"Wearing {st['wear_mm_day'] * 30:.2f} mm a month: replacement in about "
                            + (f"{d / 30:.0f} months" if d > 60 else f"{d:.0f} days"))
-            if "NUT_SETTLED" in active:
-                s_n = min(s_n, 5)
-        out.append({"key": "nuts", "score": round(s_n), "headline": head, "reasons": why,
-                    "metrics": [{"label": "Gap left", "value": st["gap_l"], "unit": "mm", "limit": f"replace < {R['nut_gap_replace_mm']}"},
-                                {"label": "Gap right", "value": st["gap_r"], "unit": "mm", "limit": f"replace < {R['nut_gap_replace_mm']}"}]})
+        out.append({"key": "nuts", "tone": t_n, "headline": head, "reasons": why,
+                    "rule": f"Good above {S['nut_watch_mm']:.1f} mm · Watch {R['nut_gap_replace_mm']}–{S['nut_watch_mm']:.1f} mm · Act now below {R['nut_gap_replace_mm']} mm",
+                    "metrics": [{"label": "Gap left", "value": st["gap_l"], "unit": "mm", "limit": f"act now < {R['nut_gap_replace_mm']}"},
+                                {"label": "Gap right", "value": st["gap_r"], "unit": "mm", "limit": f"act now < {R['nut_gap_replace_mm']}"}]})
 
-        # drive motors: amperage draw, voltage spikes, motor casing temp
-        t_max = st["temp_max_today"]
-        s_m = 100.0
-        why = []
-        if t_max:
-            if t_max > 60:
-                s_m -= (t_max - 60) * 2.2
-            why.append(f"Hottest motor casing today {t_max:.0f} °C (warning {R['motor_temp_warn_c']:.0f} °C, stop {R['motor_temp_stop_c']:.0f} °C)")
-        if t_max and t_max >= R["motor_temp_warn_c"] and self._trip_temp(lid, day_start(now)) >= t_max:
-            why.append("That reading was at the overload trip; the motor has cooled since")
-            s_m = max(s_m, 70)
-        if "MOTOR_OVERHEAT" in active:
-            s_m = min(s_m, 10)
+        # drive motors: hottest casing today, supply voltage, protection trips
+        t_max = st["temp_max_today"] or 0
         v = L.v or {}
         vs = [v.get(k) for k in "ryb" if v.get(k)]
-        if vs:                                         # phase imbalance and voltage spikes, as the SME lists them for the motors
-            imb = (max(vs) - min(vs)) / (sum(vs) / len(vs)) * 100
-            why.append(f"Supply R / Y / B {' / '.join(f'{x:.0f}' for x in vs)} V, imbalance {imb:.1f}%")
-            if min(vs) < 207 or imb > 4:
-                s_m -= 35
-        if any(t in active for t in ("PHASE_FAULT", "UNDER_VOLTAGE", "PHASE_IMBALANCE")):
-            s_m -= 15
-            why.insert(0, "Phase imbalance / overload: the motor tripped")
+        imb = (max(vs) - min(vs)) / (sum(vs) / len(vs)) * 100 if vs else 0
+        supply_bad = bool(vs) and (min(vs) < 207 or imb > 4) or bool(active & {"UNDER_VOLTAGE", "PHASE_IMBALANCE"})
+        tripped = bool(active & {"PHASE_FAULT", "MOTOR_TRIP", "MOTOR_OVERHEAT"})
+        t_m = level(t_max >= R["motor_temp_warn_c"] or supply_bad, t_max >= R["motor_temp_stop_c"] or tripped)
+        why = []
+        if tripped:
+            why.append("The motor protection tripped (supply fault or overload)")
+        if t_max:
+            why.append(f"Hottest motor casing today {t_max:.0f} °C (Watch at {R['motor_temp_warn_c']:.0f} °C, Act now at {R['motor_temp_stop_c']:.0f} °C)")
+        if vs:
+            why.append(f"Supply R / Y / B {' / '.join(f'{x:.0f}' for x in vs)} V, imbalance {imb:.1f}% (Watch below 207 V or above 4%)")
         if st["raise_current_a"]:
             why.append(f"Raise current {st['raise_current_a']:.2f} A (baseline {st['baseline'].get('raise_current_a', 0):.2f} A)")
-        out.append({"key": "motors", "score": round(max(5, s_m)), "headline": f"{st['temp_now']:.0f} °C now" if st["temp_now"] else "No reading yet",
-                    "reasons": why or ["Temperature and current normal"],
+        out.append({"key": "motors", "tone": t_m, "headline": f"{st['temp_now']:.0f} °C now" if st["temp_now"] else "No reading yet",
+                    "reasons": why or ["Temperature and supply normal"],
+                    "rule": f"Watch at {R['motor_temp_warn_c']:.0f} °C or a poor supply · Act now at {R['motor_temp_stop_c']:.0f} °C or a trip",
                     "metrics": [{"label": "Motor temp L / R", "value": f"{L.motor_temp['l'] or 0:.0f} / {L.motor_temp['r'] or 0:.0f}", "unit": "°C",
-                                 "limit": f"warn {R['motor_temp_warn_c']:.0f}"},
+                                 "limit": f"watch {R['motor_temp_warn_c']:.0f}"},
                                 {"label": "Current now", "value": round(L.i_avg, 2), "unit": "A", "limit": None},
                                 {"label": "Supply R / Y / B", "value": " / ".join(f"{v.get(k):.0f}" if v.get(k) else "–" for k in "ryb"),
                                  "unit": "V", "limit": None}]})
 
-        # lead screws & bearings: friction = current creep + high-frequency vibration + noise spikes
+        # lead screws & bearings: friction = motor current creep and high-frequency vibration against the lift's own baseline
         creep, hfx = st["current_creep_pct"], st["hf_x"]
         vm = L.vib_moving or {}
-        s_s = 100.0
+        c_, h_ = creep or 0, hfx or 0
+        t_s = "good" if st.get("just_greased") else level(c_ >= R["current_creep_warn_pct"] or h_ >= R["lube_friction_hf_x"],
+                                                            c_ >= R["current_creep_alert_pct"] or h_ >= S["vib_act_x"])
         why = []
-        if creep is not None:                         # +10% = grease needed (Watch); +15% or 2.5x vibration = Act now
-            s_s -= max(0.0, creep - 3) * 2.0
-            why.append(f"Motor current {creep:+.0f}% against the lift's well-greased baseline (warn at +{R['current_creep_warn_pct']:.0f}%)")
+        if st.get("just_greased"):
+            why.append("Greased just now: friction is measured again from the next lifts")
+        if creep is not None:
+            why.append(f"Motor current {creep:+.0f}% against the lift's well-greased baseline (Watch at +{R['current_creep_warn_pct']:.0f}%, "
+                       f"Act now at +{R['current_creep_alert_pct']:.0f}%)")
         if hfx is not None:
-            s_s -= max(0.0, hfx - 1.1) * 25
-            why.append(f"High-frequency vibration {hfx:.1f}x baseline (friction alert at {R['lube_friction_hf_x']}x)")
+            why.append(f"High-frequency vibration {hfx:.1f}x baseline (Watch at {R['lube_friction_hf_x']}x, Act now at {S['vib_act_x']}x)")
         if st["noise_per_min"] is not None:
             why.append(f"{st['noise_per_min']:.1f} friction noise spikes per motor-minute")
-        if st.get("just_greased"):
-            why.insert(0, "Greased just now: friction is measured again from the next lifts")
         why.append(f"{_fmt_int(st['cycles_since_grease'])} lift cycles since the last greasing (grease every {R['lube_every_cycles']})")
-        out.append({"key": "screws", "score": round(max(5, s_s)),
+        out.append({"key": "screws", "tone": t_s,
                     "headline": (f"Current {creep:+.0f}% · vibration {hfx:.1f}x" if creep is not None and hfx is not None
                                  else "Freshly greased" if st.get("just_greased") else "Building baseline"),
                     "reasons": why,
+                    "rule": f"Watch at +{R['current_creep_warn_pct']:.0f}% current or {R['lube_friction_hf_x']}x vibration · "
+                            f"Act now at +{R['current_creep_alert_pct']:.0f}% or {S['vib_act_x']}x",
                     "metrics": [{"label": "HF vibration, last lift", "value": round(max(vm.get("hf_l") or 0, vm.get("hf_r") or 0), 3), "unit": "g",
                                  "limit": f"{hfx:.1f}x baseline" if hfx else None},
                                 {"label": "Current vs baseline", "value": f"{creep:+.0f}%" if creep is not None else "–", "unit": "",
-                                 "limit": f"warn +{R['current_creep_warn_pct']:.0f}%"},
+                                 "limit": f"watch +{R['current_creep_warn_pct']:.0f}%"},
                                 {"label": "Noise, last lift", "value": vm.get("noise_db"), "unit": "dB", "limit": None}]})
 
-        # carriage synchronisation
-        p95 = st["sync_p95_mm"]
-        s_y = 100.0 if p95 is None else max(5, 100 - max(0.0, p95 - 6) * 7)
+        # carriage synchronisation: the worst left / right difference while lifting, and edge-rule events
+        p95 = st["sync_p95_mm"] or 0
         events = self.db.q("SELECT rule, ts, value FROM lift_events WHERE lift_id=? AND ts > ? ORDER BY ts DESC", (lid, now - 30 * DAY))
-        why = [f"Largest left / right differential while lifting {p95:.1f} mm (buzzer {EDGE_RULES['sync_buzzer_mm']:.0f} mm, "
-               f"Stop using {EDGE_RULES['sync_stop_mm']:.0f} mm)" if p95 is not None else "No carriage height reading yet"]
+        t_y = level(p95 >= S["sync_watch_mm"] or bool(events), p95 >= EDGE_RULES["sync_buzzer_mm"] or "SYNC_STOP" in active)
+        why = [f"Largest left / right difference while lifting {p95:.1f} mm (Watch at {S['sync_watch_mm']:.0f} mm, Act now at "
+               f"{EDGE_RULES['sync_buzzer_mm']:.0f} mm, where the buzzer sounds)" if st["sync_p95_mm"] is not None else "No carriage height reading yet"]
+        if events:
+            why.append(f"{len(events)} buzzer / stop events in the last 30 days")
         if st["travel_lag_pct"] is not None:
             why.append(f"Full-stroke travel time {st['travel_lag_pct']:+.0f}% against baseline (drive check at +{R['belt_lag_pct']:.0f}%)")
-        if events:
-            s_y -= 15 * len([e for e in events if e["rule"] == "SYNC_BUZZER"]) + 40 * len([e for e in events if e["rule"] == "SYNC_STOP"])
-            why.append(f"{len(events)} edge-rule events in the last 30 days")
-        if "SYNC_STOP" in active:
-            s_y = min(s_y, 5)
-        out.append({"key": "sync", "score": round(max(5, s_y)),
+        out.append({"key": "sync", "tone": t_y,
                     "headline": f"{abs(st['sync_now_mm']):.1f} mm now" if st["sync_now_mm"] is not None else "No reading yet", "reasons": why,
+                    "rule": f"Watch at {S['sync_watch_mm']:.0f} mm or a buzzer in 30 days · Act now at {EDGE_RULES['sync_buzzer_mm']:.0f} mm or a stop",
                     "metrics": [{"label": "Height L / R", "value": f"{L.height['l'] or 0:.0f} / {L.height['r'] or 0:.0f}", "unit": "mm", "limit": None},
-                                {"label": "Differential", "value": st["sync_now_mm"], "unit": "mm", "limit": f"stop {EDGE_RULES['sync_stop_mm']:.0f}"}]})
+                                {"label": "Difference", "value": st["sync_now_mm"], "unit": "mm", "limit": f"stop {EDGE_RULES['sync_stop_mm']:.0f}"}]})
 
-        # usage & duty cycle
+        # usage & duty cycle: the busiest day in the last 30 days against the rated cycles a day
         rated = LIFT_SPEC["rated_cycles_per_day"]
-        use = st["max_cycles_day"] / rated if rated else 0
-        s_u = 100.0 if use <= 0.75 else max(20, 100 - (use - 0.75) * 200)
+        busiest = st["max_cycles_day"]
+        t_u = level(busiest > S["usage_watch_share"] * rated, busiest > rated)
         ld, ul = st["loaded_s_30d"], st["unloaded_s_30d"]
-        why = [f"{st['cycles_today']} cycles today · average {st['avg_cycles_day']} a day, busiest {st['max_cycles_day']} (rated {rated} a day)",
+        why = [f"Busiest day {busiest} cycles, average {st['avg_cycles_day']} a day (Watch above {S['usage_watch_share'] * rated:.0f}, "
+               f"Act now above the rated {rated})", f"{st['cycles_today']} cycles today",
                f"Motor runtime, last 30 days: loaded {ld / 3600:.1f} h, unloaded {ul / 3600:.1f} h"]
         if st["cycles_total"]:
             why.append(f"{_fmt_int(st['cycles_total'])} cycles since commissioning (reed switch counter)")
-        out.append({"key": "usage", "score": round(s_u), "headline": f"{st['cycles_today']} cycles today", "reasons": why,
+        out.append({"key": "usage", "tone": t_u, "headline": f"{st['cycles_today']} cycles today", "reasons": why,
+                    "rule": f"Watch above {S['usage_watch_share'] * rated:.0f} cycles a day · Act now above the rated {rated}",
                     "metrics": [{"label": "Total cycles", "value": _fmt_int(st["cycles_total"]) if st["cycles_total"] else "–", "unit": "", "limit": None},
                                 {"label": "Loaded / unloaded today", "value": f"{st['loaded_s_today'] / 60:.0f} / {st['unloaded_s_today'] / 60:.0f}",
                                  "unit": "min", "limit": None}]})
@@ -265,31 +264,26 @@ class LiftIoT:
         names = {c["key"]: c for c in COMPONENTS}
         for c in out:
             c.update({"name": names[c["key"]]["name"], "failure": names[c["key"]]["failure"], "sensor": names[c["key"]]["sensor"],
-                      "metric": names[c["key"]]["metric"], "tone": _tone(c["score"]), "status": STATUS_WORD[_tone(c["score"])]})
+                      "metric": names[c["key"]]["metric"], "status": STATUS_WORD[c["tone"]], "points": POINTS[c["tone"]]})
         return out
 
     def health(self, lid, now=None, comps=None):
+        """Score = 100 − 10 per part on Watch − 30 per part on Act now. Status = the worst part (Out of use while a breakdown
+        ticket is open). Reasons = every part that is not Good, worst first."""
         now = now or time.time()
         comps = comps or self.components(lid, now)
-        weights = {"nuts": 1.3, "motors": 1.0, "screws": 1.2, "sync": 1.1, "usage": 0.6}
-        mean = sum(c["score"] * weights[c["key"]] for c in comps) / sum(weights[c["key"]] for c in comps)
-        low = min(c["score"] for c in comps)
-        score = 0.5 * mean + 0.5 * low
+        watch = [c for c in comps if c["tone"] == "warn"]
+        act = [c for c in comps if c["tone"] == "bad"]
+        score = max(0, 100 - sum(c["points"] for c in comps))
         down = lid in self.a.open_tickets()
-        if down:
-            score = min(score, 40)
-        if any(c["tone"] == "bad" for c in comps):         # if any component says Act now, the lift says Act now
-            score = min(score, 59)
-        score = int(max(5, min(99, round(score))))
-        reasons = []
-        if down:
-            reasons.append({"tone": "bad", "text": "Breakdown ticket open: the lift is out of use"})
-        for c in sorted(comps, key=lambda c: c["score"]):
-            if c["score"] < 85:
-                reasons.append({"tone": c["tone"], "text": f"{c['name']}: {c['reasons'][0]}"})
+        tone = "bad" if down or act else "warn" if watch else "good"
+        status = "Out of use" if down else STATUS_WORD[tone]
+        reasons = [{"tone": "bad", "text": "Breakdown ticket open: the lift is out of use"}] if down else []
+        reasons += [{"tone": c["tone"], "text": f"{c['name']}: {c['reasons'][0]}"} for c in act + watch]
         if not reasons:
-            reasons.append({"tone": "good", "text": "All components within limits"})
-        return {"score": score, "tone": _tone(score), "status": STATUS_WORD[_tone(score)], "reasons": reasons}
+            reasons.append({"tone": "good", "text": "All five parts are Good"})
+        return {"score": score, "tone": tone, "status": status, "reasons": reasons, "watch": len(watch), "act_now": len(act),
+                "formula": f"100 − 10 × {len(watch)} on Watch − 30 × {len(act)} on Act now = {score}"}
 
     # ------------------------------------------------------------------ maintenance workflows
     def lube(self, lid, now=None):
@@ -430,7 +424,7 @@ class LiftIoT:
 
     def _summary(self, lid, item, health, comps, now):
         """One sentence and one action per lift: "GF-L01 · Watch · screws need grease · job raised for Suresh M, due today"."""
-        worst = [c for c in sorted(comps, key=lambda c: c["score"]) if c["tone"] != "good"]
+        worst = [c for c in sorted(comps, key=lambda c: -c["points"]) if c["tone"] != "good"]
         issue = ", ".join(self.PHRASE[c["key"]] for c in worst[:2]) or "all components within limits"
         action, href = None, None
         if item.get("down"):

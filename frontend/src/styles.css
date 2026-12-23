@@ -1615,3 +1615,10 @@ a.rr-tile:hover { border-color: var(--blue); }
 .kb-btn { margin-top: 2px; }
 .kb-more { border: 1px dashed var(--border-strong); background: #fff; border-radius: 10px; padding: 9px; font: inherit; font-weight: 600; color: var(--blue); cursor: pointer; }
 .kb-more:hover { background: var(--blue-soft); }
+.iot-comp .iot-points { font-size: 20px; min-width: 44px; text-align: right; }
+.iot-rule { font-size: 12.5px; font-weight: 600; color: #334155; background: var(--slate-soft); border-radius: 8px; padding: 6px 10px; margin: 6px 0 2px; }
+.iot-formula { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.iot-comp { min-width: 0; overflow: hidden; }
+.iot-comp-head > span:nth-child(2) { overflow: hidden; }
+.iot-comp .iot-points { flex: none; min-width: 0; font-size: 19px; }
+.iot-comp > .iot-comp-head { min-width: 0; }

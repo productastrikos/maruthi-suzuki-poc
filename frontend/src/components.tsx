@@ -141,8 +141,9 @@ export function DownCard({ t }: { t: Any }) {
   )
 }
 
-export function HealthRing({ value }: { value: number }) {
-  const tone = healthTone(value)
+/** tone: the lift's status colour (its worst part); without it the colour follows the number. */
+export function HealthRing({ value, tone: given }: { value: number; tone?: string }) {
+  const tone = given ?? healthTone(value)
   const color = tone === 'good' ? 'var(--green)' : tone === 'warn' ? 'var(--amber)' : 'var(--red)'
   const r = 26
   const c = 2 * Math.PI * r
