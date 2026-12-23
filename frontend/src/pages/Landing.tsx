@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { usePoll, type Any } from '../api'
 import { useSession } from '../auth'
-import { EscalationsPanel } from './Escalations'
 import { inr, num } from '../format'
 import IndiaMap, { onTimeColor } from '../geo/IndiaMap'
 import { ILift } from '../icons'
@@ -11,7 +10,7 @@ import { ILift } from '../icons'
 const TARGET = 90
 
 /** One big number, one line under it. */
-function BigKpi({ value, unit, label, k, tone, extra }: { value: React.ReactNode; unit?: string; label: string; k?: Any; tone?: 'good' | 'warn' | 'bad'; extra?: React.ReactNode }) {
+export function BigKpi({ value, unit, label, k, tone, extra }: { value: React.ReactNode; unit?: string; label: string; k?: Any; tone?: 'good' | 'warn' | 'bad'; extra?: React.ReactNode }) {
   return (
     <div className={`big-kpi ${tone ? `bk-${tone}` : ''}`}>
       <div className="bk-v">{value}{unit && <small>{unit}</small>}</div>
@@ -86,11 +85,10 @@ export default function Landing() {
     <>
       <div className="page-head">
         <div>
-          <h2>Machine health across the network</h2>
+          <h2>{me?.role === 'regional_viewer' ? 'Machine health in your region' : 'Machine health across the network'}</h2>
         </div>
       </div>
 
-      {me?.role === 'dealer_admin' && <div style={{ marginBottom: 14 }}><EscalationsPanel compact /></div>}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="filters">
           <div className="field"><label>Outlet format</label><select value={f.format} onChange={(e) => set('format', e.target.value)}>

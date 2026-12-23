@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS work_orders (
 );
 CREATE INDEX IF NOT EXISTS ix_wo_state ON work_orders(state, submitted_at);
 CREATE TABLE IF NOT EXISTS alert_acks (alert_id TEXT, user_id TEXT, user_name TEXT, at REAL, PRIMARY KEY(alert_id, user_id));
+CREATE TABLE IF NOT EXISTS escalation_actions (id TEXT PRIMARY KEY, alert_id TEXT, action TEXT, note TEXT, due_by REAL, user_id TEXT,
+    user_name TEXT, role TEXT, at REAL);
 """
 
 
@@ -239,7 +241,15 @@ class Workflow:
         self.auth.audit(user, "work_order", wid, "state", None, "awaiting_approval", "sent for approval", now)
         return self._wo_view(self.db.one("SELECT * FROM work_orders WHERE id=?", (wid,)), now)
 
-    def can_decide(self, user, w):
+    def can_decide(self, user, w, now=None):
+        if user["role"] == "dealer_admin":
+            # the Dealer Admin decides a job only once it went past the workshop manager (waited longer than the limit)
+            waited = ((now or time.time()) - (w["submitted_at"] or 0)) / 3600
+            if w["approver_role"] == "supervisor" or waited < self.settings()["approval_wait_h"]:
+                return False, "The workshop manager decides this job; it reaches you only after it waits past the limit"
+            if w["submitted_by"] == user["id"]:
+                return False, "You cannot approve your own work"
+            return True, ""
         if user["role"] not in ("workshop_manager", "supervisor"):
             return False, "Only the workshop manager or supervisor can approve"
         if w["submitted_by"] == user["id"]:
@@ -328,7 +338,9 @@ class Workflow:
                 owner = sup if (late or vendor) else {"role": "technician", "role_label": "Technician", "name": tech["name"],
                                                       "user_id": (tech_user or {}).get("id")}
                 a["kind"] = "late" if late else "due"
-                a["title"] = i["title"].replace(": overdue by", ": late by").replace(" d", " days") if late else i["title"].replace(" d", " days")
+                # "3 d" -> "3 days" (only a number followed by d: a plain replace of " d" turned "due today" into "daysue today")
+                t_ = re.sub(r"(\d+) d\b", lambda m_: f"{m_.group(1)} day{'' if m_.group(1) == '1' else 's'}", i["title"])
+                a["title"] = t_.replace(": overdue by", ": late by") if late else t_
                 a["owner"] = owner
                 a["escalates_to"] = wm if late else sup
                 a["trigger"] = (f"{s['late_escalate_days']} days late" if late else "not marked 'OK, I will do it' by the due date")
@@ -397,12 +409,73 @@ class Workflow:
         return {"items": items, "kpis": k, "settings": {key: s[key] for key in ("late_escalate_days", "approval_wait_h", "renewal_days", "warranty_days")}}
 
     def escalations(self, user, now=None):
-        """Items escalated inside the outlet, and those that went past the workshop manager (the Dealer Admin's panel)."""
+        """Items escalated inside the outlet, and those that went past the workshop manager (the Dealer Admin's panel). Each item
+        carries what the Dealer Admin can do with it (approve / send back a job that waited past the manager, remind the manager,
+        set a done-by date) and what was done so far."""
+        now = now or time.time()
         out = [a for a in self.alerts({"role": "workshop_manager", "id": None}, now)["items"] if a.get("escalated")]
-        return {"items": [{k: a.get(k) for k in ("id", "kind", "title", "asset_id", "asset_name", "owner", "escalated_from", "trigger",
-                                                 "next_step", "state", "detail", "days_left", "work_order")} for a in out],
-                "past_outlet": sum(1 for a in out if (a.get("owner") or {}).get("role") == "dealer_admin"),
-                "outlet": SITE_NAME}
+        acts = {}
+        for r in self.db.q("SELECT * FROM escalation_actions ORDER BY at DESC"):
+            acts.setdefault(r["alert_id"], []).append({k: r[k] for k in ("action", "note", "due_by", "user_name", "role", "at")})
+        dealer = user["role"] == "dealer_admin"
+        items = []
+        for a in out:
+            it = {k: a.get(k) for k in ("id", "kind", "title", "asset_id", "asset_name", "owner", "escalated_from", "trigger",
+                                        "next_step", "state", "detail", "days_left", "work_order", "severity")}
+            it["actions"] = acts.get(a["id"], [])[:5]
+            due = next((x["due_by"] for x in it["actions"] if x["action"] == "deadline" and x["due_by"]), None)
+            it["due_by"] = due
+            it["overdue_vs_dealer"] = bool(due and due < now)
+            with_dealer = (a.get("owner") or {}).get("role") == "dealer_admin"
+            it["with_you"] = dealer and with_dealer
+            can = []
+            if dealer:
+                if a["kind"] == "approval" and a.get("work_order"):
+                    w = self.db.one("SELECT * FROM work_orders WHERE id=?", (a["work_order"],))
+                    if w and w["state"] == "awaiting_approval":
+                        ok, why = self.can_decide(user, w, now)
+                        v = self._wo_view(w, now)
+                        v["can_decide"], v["cannot_reason"] = ok, why
+                        it["work"] = v
+                        if ok:
+                            can += ["approve", "send_back"]
+                can += ["remind", "deadline"]
+            it["can"] = can
+            items.append(it)
+        items.sort(key=lambda x: (not x["with_you"], not x["overdue_vs_dealer"], x.get("days_left") if x.get("days_left") is not None else -9999))
+        return {"items": items, "reasons": SEND_BACK_REASONS,
+                "past_outlet": sum(1 for a in items if (a.get("owner") or {}).get("role") == "dealer_admin"),
+                "with_you": sum(1 for a in items if a["with_you"]), "outlet": SITE_NAME}
+
+    def escalation_action(self, user, alert_id, action, note=None, days=None, now=None):
+        """Dealer Admin on an escalated item: remind the workshop manager (with a note) or set the date it must be done by.
+        Recorded with the person and time, shown on the escalated item to the outlet's manager, and written to the audit log."""
+        now = now or time.time()
+        if user["role"] != "dealer_admin":
+            raise PermissionError("Only the Dealer Admin acts on escalated items here")
+        if action not in ("remind", "deadline"):
+            raise ValueError("unknown action")
+        item = next((a for a in self.escalations(user, now)["items"] if a["id"] == alert_id), None)
+        if not item:
+            raise ValueError("This item is no longer escalated")
+        note = str(note or "").strip()[:300]
+        due = None
+        if action == "deadline":
+            try:
+                d = int(days)
+            except (TypeError, ValueError):
+                raise ValueError("Choose by when it must be done")
+            if not 1 <= d <= 30:
+                raise ValueError("Choose a date within 30 days")
+            due = now + d * DAY
+        elif not note:
+            note = "Please close this item"
+        rid = f"EA-{int(now * 1000)}-{len(self.db.q('SELECT id FROM escalation_actions'))}"
+        self.db.x("INSERT INTO escalation_actions(id, alert_id, action, note, due_by, user_id, user_name, role, at) VALUES(?,?,?,?,?,?,?,?,?)",
+                  (rid, alert_id, action, note or None, due, user["id"], user.get("person") or user["name"], user["role"], now))
+        what = "reminded the workshop manager" if action == "remind" else f"set done-by date {time.strftime('%d %b %Y', time.gmtime(due + 19800))}"
+        self.auth.audit(user, "escalation", alert_id, "action", None, action, f"{what}{': ' + note if note else ''}", now)
+        return next(a for a in self.escalations(user, now)["items"] if a["id"] == alert_id)
 
     def ack(self, user, alert_id, now=None):
         now = now or time.time()

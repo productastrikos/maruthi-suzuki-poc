@@ -1,0 +1,16 @@
+{
+  "name": "Machine Care",
+  "short_name": "Machine Care",
+  "description": "Workshop machines, maintenance and repairs on the shop floor (Astrikos IEMS)",
+  "id": "/app/",
+  "start_url": "/app/#/home",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f9",
+  "theme_color": "#1e4fb8",
+  "icons": [
+    { "src": "/icons/machine-care-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/machine-care-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

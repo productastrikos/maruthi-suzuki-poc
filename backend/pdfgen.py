@@ -16,17 +16,33 @@ def _fit(text, width_pt, size):
 
 def table_pdf(title, subtitle, columns, rows, widths=None, notes=None):
     """columns: header labels; rows: list of lists; widths: relative column widths."""
+    return sections_pdf(title, subtitle, [(None, columns, rows, widths, notes)])
+
+
+def sections_pdf(title, subtitle, sections):
+    """Several tables in one document. sections: list of (heading or None, columns, rows, widths or None, notes or None);
+    a section with no columns prints only its heading and notes (for short summary lines)."""
     W, H, M = 842, 595, 36
     size, lh = 8, 12
     usable = W - 2 * M
-    widths = widths or [1] * len(columns)
-    tot = sum(widths)
-    colw = [usable * w / tot for w in widths]
-    xs = [M + sum(colw[:i]) for i in range(len(colw))]
     pages, cur, y = [], [], 0
+    state = {"cols": None}
+
+    def header_row():
+        nonlocal y
+        cols = state["cols"]
+        if not cols:
+            return
+        columns, colw, xs = cols
+        cur.append(f"0.93 0.94 0.96 rg {M} {y - 4} {usable} {lh + 2} re f 0 0 0 rg")
+        for x, c, w in zip(xs, columns, colw):
+            cur.append(f"BT /F2 {size} Tf {x + 2:.1f} {y} Td ({_esc(_fit(c, w - 4, size))}) Tj ET")
+        y -= lh + 4
 
     def new_page(first):
         nonlocal cur, y
+        if not first:
+            pages.append(cur)
         cur = []
         y = H - M
         if first:
@@ -35,27 +51,40 @@ def table_pdf(title, subtitle, columns, rows, widths=None, notes=None):
             if subtitle:
                 cur.append(f"BT /F1 9 Tf {M} {y} Td ({_esc(subtitle)}) Tj ET")
                 y -= 16
-        cur.append(f"0.93 0.94 0.96 rg {M} {y - 4} {usable} {lh + 2} re f 0 0 0 rg")
-        for x, c, w in zip(xs, columns, colw):
-            cur.append(f"BT /F2 {size} Tf {x + 2:.1f} {y} Td ({_esc(_fit(c, w - 4, size))}) Tj ET")
-        y -= lh + 4
+        else:
+            header_row()
+
+    def need(h):
+        if y - h < M:
+            new_page(False)
 
     new_page(True)
-    for r in rows:
-        if y < M + lh:
-            pages.append(cur)
-            new_page(False)
-        for x, v, w in zip(xs, r, colw):
-            cur.append(f"BT /F1 {size} Tf {x + 2:.1f} {y} Td ({_esc(_fit(v, w - 4, size))}) Tj ET")
-        cur.append(f"0.88 0.89 0.92 RG 0.4 w {M} {y - 3} m {M + usable} {y - 3} l S")
-        y -= lh
-    for n in notes or []:
-        if y < M + lh:
-            pages.append(cur)
-            new_page(False)
-        y -= 4
-        cur.append(f"BT /F1 8 Tf {M} {y} Td ({_esc(n)}) Tj ET")
-        y -= lh
+    for heading, columns, rows, widths, notes in sections:
+        state["cols"] = None
+        if heading:
+            need(lh * 3)
+            y -= 6
+            cur.append(f"BT /F2 10.5 Tf {M} {y} Td ({_esc(heading)}) Tj ET")
+            y -= lh + 4
+        if columns:
+            widths = widths or [1] * len(columns)
+            tot = sum(widths)
+            colw = [usable * w / tot for w in widths]
+            state["cols"] = (columns, colw, [M + sum(colw[:i]) for i in range(len(colw))])
+            need(lh * 2)
+            header_row()
+            for r in rows:
+                need(lh)
+                for x, v, w in zip(state["cols"][2], r, colw):
+                    cur.append(f"BT /F1 {size} Tf {x + 2:.1f} {y} Td ({_esc(_fit(v, w - 4, size))}) Tj ET")
+                cur.append(f"0.88 0.89 0.92 RG 0.4 w {M} {y - 3} m {M + usable} {y - 3} l S")
+                y -= lh
+        state["cols"] = None
+        for n in notes or []:
+            need(lh)
+            y -= 4
+            cur.append(f"BT /F1 8 Tf {M} {y} Td ({_esc(n)}) Tj ET")
+            y -= lh
     pages.append(cur)
 
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None,

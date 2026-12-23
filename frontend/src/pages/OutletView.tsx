@@ -39,7 +39,7 @@ export default function OutletView({ code, tab }: { code: string; tab: string })
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><a href="#/landing">{me?.role === 'dealer_admin' ? 'My outlets' : 'Network'}</a> › {o.name}</div>
+          <div className="crumb"><a href="#/landing">{me?.role === 'dealer_admin' ? 'Dealer home' : 'Network'}</a> › {o.name}</div>
           <h2>{o.name}</h2>
           <div className="sub">{o.format_name} · {o.dealer_name} · {o.ro_name} · {o.city}</div>
         </div>

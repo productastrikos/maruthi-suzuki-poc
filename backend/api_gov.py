@@ -145,6 +145,34 @@ def escalations(request: Request):
     return ctx.wf.escalations(u)
 
 
+@router.post("/api/v1/escalations/action", tags=["Alerts"], summary="Dealer Admin: remind the workshop manager or set a done-by date")
+def escalation_action(request: Request, body: dict = Body(...)):
+    u = me(request)
+    if not ctx.auth.sees_outlet(u, PILOT_OUTLET):
+        raise HTTPException(403, "This outlet is outside your scope")
+    return _err(ctx.wf.escalation_action, u, body.get("alert_id"), body.get("action"), body.get("note"), body.get("days"))
+
+
+@router.post("/api/v1/escalations/approvals/{wo_id}/approve", tags=["Alerts"],
+             summary="Dealer Admin: close a job that waited past the workshop manager (OK, close it)")
+def escalation_approve(request: Request, wo_id: str):
+    u = me(request)
+    if u["role"] != "dealer_admin" or not ctx.auth.sees_outlet(u, PILOT_OUTLET):
+        raise HTTPException(403, "Only the outlet's Dealer Admin decides escalated jobs here")
+    w = _err(ctx.wf.approve, u, wo_id)
+    if ctx.on_closed:
+        ctx.on_closed(w["asset_id"])
+    return w
+
+
+@router.post("/api/v1/escalations/approvals/{wo_id}/send-back", tags=["Alerts"], summary="Dealer Admin: send an escalated job back")
+def escalation_send_back(request: Request, wo_id: str, body: dict = Body(...)):
+    u = me(request)
+    if u["role"] != "dealer_admin" or not ctx.auth.sees_outlet(u, PILOT_OUTLET):
+        raise HTTPException(403, "Only the outlet's Dealer Admin decides escalated jobs here")
+    return _err(ctx.wf.send_back, u, wo_id, body.get("reason"), body.get("proofs"))
+
+
 @router.get("/api/v1/reminders", tags=["Alerts"], summary="Alerts with owner, state (Sent, Seen, Done) and next step")
 def alerts(request: Request):
     return ctx.wf.alerts(me(request))
@@ -426,7 +454,7 @@ def report_overview(request: Request, fmt: str, outlet: Optional[str] = None, da
         raise HTTPException(404, "use .xlsx, .pdf or .json")
     per = _period(date_from, date_to)
     data = _err(reports.overview, ctx.wf, me(request), fmt, outlet=outlet or None, period=per)
-    return data if fmt == "json" else _file(data, f"overview-report-{time.strftime('%Y%m%d')}", fmt)
+    return data if fmt == "json" else _file(data, f"machine-register-{time.strftime('%Y%m%d')}", fmt)
 
 
 @router.get("/api/v1/reports/machine/{asset_id}.{fmt}", tags=["Reports"],
@@ -437,7 +465,18 @@ def report_machine(request: Request, asset_id: str, fmt: str, date_from: Optiona
         raise HTTPException(404, "use .xlsx, .pdf or .json")
     per = _period(date_from, date_to)
     data = _err(reports.machine, ctx.wf, me(request), asset_id, fmt, period=per)
-    return data if fmt == "json" else _file(data, f"machine-report-{re.sub(r'[^A-Za-z0-9-]', '', asset_id)}", fmt)
+    return data if fmt == "json" else _file(data, f"machine-history-{re.sub(r'[^A-Za-z0-9-]', '', asset_id)}", fmt)
+
+
+@router.get("/api/v1/reports/scorecard.{fmt}", tags=["Reports"],
+            summary="The report pack of the user's role: executive summary, network compliance, region or dealer scorecard")
+def report_scorecard(request: Request, fmt: str):
+    if fmt not in ("xlsx", "pdf", "json"):
+        raise HTTPException(404, "use .xlsx, .pdf or .json")
+    u = me(request)
+    data = _err(reports.scorecard, ctx.wf, u, fmt)
+    name = reports.PACKS.get(u["role"], {}).get("file", "scorecard")
+    return data if fmt == "json" else _file(data, f"{name}-{time.strftime('%Y%m%d')}", fmt)
 
 
 @router.get("/api/v1/budget", tags=["Reports"], summary="Planned vs actual maintenance cost by quarter (April to March)")

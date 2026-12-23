@@ -163,6 +163,7 @@ RULES = [  # methods, path, permission (None = any signed-in user, "deny" = nobo
     ({"POST"}, r"^/api/v1/contracts/", "vendors.write", True),
     ({"GET", "POST"}, r"^/api/v1/reminders", "alerts", True),
     ({"GET"}, r"^/api/v1/escalations$", None, False),
+    ({"POST"}, r"^/api/v1/escalations/", None, True),          # Dealer Admin actions; the handler checks the role
     ({"POST"}, r"^/api/v1/equipment$", "machine.add", True),
     ({"POST"}, r"^/api/v1/equipment/[^/]+/retire$", "machine.deactivate", True),
     ({"POST"}, r"^/api/v1/equipment/[^/]+/documents$", "docs.add", True),
@@ -871,10 +872,7 @@ if os.environ.get("SERVE_FRONTEND") == "1" and DIST.exists():
     @app.get("/app", include_in_schema=False)
     @app.get("/app/{rest:path}", include_in_schema=False)
     def phone_app(rest: str = ""):
-        """The phone app is the same page as the dashboard (src/main.tsx picks by path); real files under /app/ are served as is."""
-        f = (DIST / "app" / rest).resolve()
-        if rest and f.is_file() and DIST.resolve() in f.parents:
-            return FileResponse(f)
+        """The phone app is the same page as the dashboard (src/main.tsx picks by path), the same as `serve -s` on the server."""
         return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
     app.mount("/", StaticFiles(directory=str(DIST), html=True), name="dashboard")
