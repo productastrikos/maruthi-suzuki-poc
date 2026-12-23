@@ -40,6 +40,7 @@ EXPORT = {
     "settings": "SELECT * FROM settings",
     "work_orders": "SELECT * FROM work_orders",
     "alert_acks": "SELECT * FROM alert_acks",
+    "escalation_actions": "SELECT * FROM escalation_actions",
     "type_requests": "SELECT * FROM type_requests",
     "bays": "SELECT * FROM bays WHERE source='user'",
     "master_versions": "SELECT * FROM master_versions WHERE source='user'",

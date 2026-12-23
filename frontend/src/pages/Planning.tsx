@@ -129,6 +129,58 @@ function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void })
   )
 }
 
+// ------------------------------------------------------------------ kanban board: one column per due state
+const COLS: { key: string; title: string; sub: string; tone: string }[] = [
+  { key: 'overdue', title: 'Late', sub: 'Past the due date', tone: 'red' },
+  { key: 'due_soon', title: 'Due soon', sub: 'Inside the reminder window', tone: 'amber' },
+  { key: 'upcoming', title: 'Next 30 days', sub: 'Coming up', tone: 'blue' },
+  { key: 'scheduled', title: 'Later', sub: 'More than 30 days away', tone: 'slate' },
+  { key: 'sent', title: 'Sent for approval', sub: 'Work done, waiting for a second person', tone: 'green' },
+]
+
+function dueWords(p: Any) {
+  const d = p.days_left
+  if (d == null) return ''
+  if (d < 0) return `${-d} day${d === -1 ? '' : 's'} late`
+  if (d === 0) return 'Due today'
+  if (d === 1) return 'Due tomorrow'
+  return `Due in ${d} days`
+}
+
+const FIRST = 5           // cards shown per column before "Show all": keeps the board short, no scrollbars inside columns
+
+function Board({ items, sentIds, canDo, onWork, onOpen }: { items: Any[]; sentIds: Set<string>; canDo: boolean; onWork: (p: Any) => void; onOpen: (p: Any) => void }) {
+  const col = (p: Any) => (sentIds.has(p.id) ? 'sent' : p.state)
+  const [more, setMore] = useState<Record<string, boolean>>({})
+  return (
+    <div className="kb">
+      {COLS.map((c) => {
+        const all = items.filter((p) => col(p) === c.key).sort((a, b) => a.due - b.due)
+        const list = more[c.key] ? all : all.slice(0, FIRST)
+        return (
+          <div key={c.key} className={`kb-col kb-${c.tone}`}>
+            <div className="kb-head"><div><b>{c.title}</b><span>{c.sub}</span></div><em>{all.length}</em></div>
+            <div className="kb-cards">
+              {list.map((p) => (
+                <div key={p.id} className="kb-card" role="button" tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) onOpen(p) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') onOpen(p) }}>
+                  <div className="kb-machine">{p.asset.name}</div>
+                  <div className="kb-task">{p.task}</div>
+                  <div className="kb-due"><ICalendar size={15} /> <b>{dateYIST(p.due)}</b><span className={`kb-when ${c.tone}`}>{c.key === 'sent' ? 'Waiting for approval' : dueWords(p)}</span></div>
+                  <div className="kb-owner">{p.owner ? (p.owner.kind === 'outside' ? `Outside: ${p.owner.short}` : p.owner.name) : (p.vendor ?? 'In-house')}</div>
+                  {canDo && c.key !== 'sent' && (c.key === 'overdue' || c.key === 'due_soon') &&
+                    <button className="btn btn-primary kb-btn" onClick={() => onWork(p)}><IWrench size={15} /> Work done</button>}
+                </div>))}
+              {all.length > FIRST && <button className="kb-more" onClick={() => setMore({ ...more, [c.key]: !more[c.key] })}>
+                {more[c.key] ? 'Show fewer' : `Show all ${all.length}`}</button>}
+              {!all.length && <div className="kb-empty">{c.key === 'overdue' ? 'Nothing late' : 'Nothing here'}</div>}
+            </div>
+          </div>)
+      })}
+    </div>
+  )
+}
+
 // supervisor: ask the workshop manager to change a due date
 function DateRequestModal({ plan, onClose, onDone }: { plan: Any; onClose: () => void; onDone: () => void }) {
   const [due, setDue] = useState(tsToIso(plan.due))
@@ -168,7 +220,10 @@ export default function Planning() {
   const [asking, setAsking] = useState<Any>(null)
   const plan = usePoll<Any>('/api/v1/planning', 10000)
   const amc = usePoll<Any>('/api/v1/amc', 15000)
-  const [tab, setTab] = useState<'schedule' | 'calendar' | 'contracts'>('schedule')
+  const [tab, setTab] = useState<'board' | 'schedule' | 'calendar' | 'contracts'>('board')
+  const waiting = usePoll<Any>('/api/v1/waiting-approval', 15000)
+  const sentIds = useMemo(() => new Set<string>((waiting.data?.items ?? []).map((w: Any) => w.plan_id).filter(Boolean)), [waiting.data])
+  const [detail, setDetail] = useState<Any>(null)
   const [openRow, toggleRow] = useOpenRow()
   const [state, setState] = useState('')
   const [group, setGroup] = useState('')
@@ -181,14 +236,14 @@ export default function Planning() {
   const shown = items.filter((p) => (!state || p.state === state) && (!group || p.asset.group === group)
     && (!q || `${p.asset.name} ${p.task} ${p.asset.location}`.toLowerCase().includes(q.toLowerCase())))
   const k = plan.data?.kpis
-  const refresh = () => { plan.reload(); amc.reload() }
+  const refresh = () => { plan.reload(); amc.reload(); waiting.reload() }
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head plan-head">
         <div>
           <h2>Maintenance Due &amp; Planning</h2>
-          <div className="sub">What is due for every machine. Click a row for the details.</div>
+          <div className="sub">Every planned job on one board: late first, then due soon, the next 30 days and later. Click a card for the details.</div>
         </div>
         {can(me, 'plan.change') && <button className="btn btn-primary" onClick={() => setEditing('new')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Add planned job</button>}
       </div>
@@ -210,15 +265,15 @@ export default function Planning() {
           <div className="card">
             <div className="card-head">
               <div className="tabs">
-                {([['schedule', 'Schedule'], ['calendar', 'Calendar'], ['contracts', 'AMC & calibration contracts']] as const).map(([v, l]) => (
+                {([['board', 'Board'], ['schedule', 'List'], ['calendar', 'Calendar'], ['contracts', 'AMC & calibration contracts']] as const).map(([v, l]) => (
                   <button key={v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>{l}</button>))}
               </div>
-              {tab === 'schedule' && (
+              {(tab === 'schedule' || tab === 'board') && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <input className="search" placeholder="Search equipment or task…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search maintenance plan" />
                   <select className="role-select" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Equipment group">
                     <option value="">All groups</option>{groups.map((g) => <option key={g}>{g}</option>)}</select>
-                  <div className="tabs">{STATES.map(([v, l]) => <button key={v} className={`tab ${state === v ? 'active' : ''}`} onClick={() => setState(v)}>{l}</button>)}</div>
+                  {tab === 'schedule' && <div className="tabs">{STATES.map(([v, l]) => <button key={v} className={`tab ${state === v ? 'active' : ''}`} onClick={() => setState(v)}>{l}</button>)}</div>}
                   
                 </div>
               )}
@@ -259,6 +314,8 @@ export default function Planning() {
                 {!shown.length && <div className="empty">Nothing here.</div>}
               </div>
             )}
+            {tab === 'board' && <Board items={items.filter((p) => (!group || p.asset.group === group) && (!q || `${p.asset.name} ${p.task} ${p.asset.location}`.toLowerCase().includes(q.toLowerCase())))}
+              sentIds={sentIds} canDo={can(me, 'work.do')} onWork={setCompleting} onOpen={setDetail} />}
             {tab === 'calendar' && <div style={{ padding: '0 0 4px' }}><Calendar items={items} onPick={(x) => { if (can(me, 'work.do')) setCompleting(x) }} /></div>}
           </div>
           {tab === 'contracts' && amc.data && <div style={{ marginTop: 14 }}><ContractsPanel amc={amc.data} onRenew={setRenew} /></div>}
@@ -266,6 +323,22 @@ export default function Planning() {
       )}
 
       {completing && <CompleteServiceModal asset={{ id: completing.asset_id, name: completing.asset.name }} plan={completing} onClose={() => setCompleting(null)} onDone={refresh} />}
+      {detail && (
+        <Modal title={detail.asset.name} sub={`${detail.asset.location} · ${detail.task}`} onClose={() => setDetail(null)}
+          footer={<>
+            {can(me, 'plan.change') && <button className="btn" onClick={() => { setEditing(detail); setDetail(null) }}>Edit / change date</button>}
+            {can(me, 'plan.request') && <button className="btn" onClick={() => { setAsking(detail); setDetail(null) }}>Ask to change date</button>}
+            <a className="btn" href={`#/machine/${detail.asset_id}`}>Open machine</a>
+            {can(me, 'work.do') && !sentIds.has(detail.id) && <button className="btn btn-primary" onClick={() => { setCompleting(detail); setDetail(null) }}>Work done</button>}</>}>
+          <div className="plan-detail">
+            <div><span>Next due</span><b>{dateYIST(detail.due)}</b> <DueBadge state={detail.state} days={detail.days_left} /></div>
+            <div><span>Repeats</span><b>{detail.usage ? `${detail.usage.used} / ${detail.usage.every} ${detail.usage.unit} used` : detail.every_label}</b></div>
+            <div><span>Done by</span><b>{detail.owner ? <>{detail.owner.name ?? detail.owner.short} · {detail.owner.kind === 'outside' ? 'Outside company' : detail.owner.role}</> : (detail.vendor ?? 'In-house')}</b></div>
+            <div><span>Last done</span><b>{detail.last_done.legacy ? `~${dateYIST(detail.last_done.ts)}` : `${dateYIST(detail.last_done.ts)} · ${detail.last_done.by}`}</b></div>
+            <div><span>Reminder</span><b>{detail.remind_days ? `${detail.remind_days} days before` : 'On the day'}</b></div>
+            {sentIds.has(detail.id) && <div><span>Status</span><b className="tone-good">Work done · waiting for approval</b></div>}
+          </div>
+        </Modal>)}
       {asking && <DateRequestModal plan={asking} onClose={() => setAsking(null)} onDone={() => plan.reload()} />}
       {editing && <PlanTaskModal plan={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onDone={refresh} />}
       {renew && <RenewModal c={renew} onClose={() => setRenew(null)} onDone={() => { setRenew(null); refresh() }} />}

@@ -19,6 +19,7 @@ import ServiceRecords from './pages/ServiceRecords'
 import LiftMonitoring from './pages/LiftMonitoring'
 import Vendors from './pages/Vendors'
 import DealerView from './pages/DealerView'
+import DealerHome from './pages/DealerHome'
 import Onboarding from './pages/Onboarding'
 import Login from './pages/Login'
 import Landing from './pages/Landing'
@@ -64,13 +65,15 @@ export default function App() {
   const outletUser = !!me && can(me, 'workshop.read')
   const flow = usePoll<Any>(me && can(me, 'workshop.read') ? '/api/v1/flow/summary' : null, 10000)
   const tsum = usePoll<Any>(me && can(me, 'workshop.read') ? '/api/v1/tickets/summary' : null, 15000)
+  const esc = usePoll<Any>(me?.role === 'dealer_admin' ? '/api/v1/escalations' : null, 30000)       // the dealer's "with you" badge
   const reloadFlow = flow.reload
   const reloadTickets = tsum.reload
+  const reloadEsc = esc.reload
   useEffect(() => {
-    const refresh = () => { reloadFlow(); reloadTickets() }
+    const refresh = () => { reloadFlow(); reloadTickets(); reloadEsc() }
     window.addEventListener('iems:changed', refresh)
     return () => window.removeEventListener('iems:changed', refresh)
-  }, [reloadFlow, reloadTickets])
+  }, [reloadFlow, reloadTickets, reloadEsc])
 
   // the phone (shop-floor) view lives only at /app: old #/floor and #/tablet links open it there
   const appLink = route === 'floor' || route === 'tablet'
@@ -97,6 +100,7 @@ export default function App() {
     if (route === 'settings' && !can(me, 'settings.write')) return home
     if (route === 'vendors' && !can(me, 'vendors.read')) return home
     if (route === 'network') return '#/landing'
+    if (route === 'dealer' && me.role === 'dealer_admin') return '#/landing'      // the dealer's own view is now its home page
     return null
   })()
   useEffect(() => { if (target) window.location.replace(target) }, [target])
@@ -121,8 +125,8 @@ export default function App() {
     title = 'Escalated items'
     page = <Escalations />
   } else if (route === 'landing') {
-    title = me.role === 'dealer_admin' ? 'My outlets · Machine health' : 'Machine health across the network'
-    page = <Landing />
+    title = me.role === 'dealer_admin' ? 'Dealer home' : 'Machine health across the network'
+    page = me.role === 'dealer_admin' ? <DealerHome /> : <Landing />
   } else if (route === 'dealer' && parts[1]) {
     title = 'Dealer View'
     page = <DealerView dealerId={parts[1]} />
@@ -198,9 +202,9 @@ export default function App() {
         <nav className="nav">
           {viewer && <>
             <div className="nav-section">{me.role === 'dealer_admin' ? 'MY DEALERSHIP' : 'NETWORK'}</div>
-            {item('#/landing', route === 'landing' || route === 'outlet', <IMap />, me.role === 'dealer_admin' ? 'My outlets' : me.role === 'regional_viewer' ? 'My region' : 'Machine health')}
-            {me.role === 'dealer_admin' && item(`#/dealer/${me.scope_ref}`, route === 'dealer', <IUsers />, 'Dealer view')}
-            {me.role === 'dealer_admin' && item('#/escalations', route === 'escalations', <IBell />, 'Escalated items')}
+            {item('#/landing', route === 'landing' || route === 'outlet', me.role === 'dealer_admin' ? <IHome /> : <IMap />, me.role === 'dealer_admin' ? 'Dealer home' : me.role === 'regional_viewer' ? 'My region' : 'Machine health')}
+            {me.role === 'dealer_admin' && item('#/escalations', route === 'escalations', <IBell />, 'Escalated items',
+              esc.data?.with_you > 0 ? <span className="badge b-red">{esc.data.with_you}</span> : esc.data?.items?.length > 0 ? <span className="badge b-slate">{esc.data.items.length}</span> : null)}
             {can(me, 'reports') && item('#/reports', route === 'reports', <IReport />, 'Reports & budget')}
             {inOutlet && <>
               <div className="nav-section">OUTLET · {me.site_name.toUpperCase()}</div>

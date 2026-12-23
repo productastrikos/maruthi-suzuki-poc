@@ -118,6 +118,89 @@ ROS = [  # id, name, state, region, lat, lng
     ("RO-NAG", "Nagpur", "Maharashtra", "Central", 21.15, 79.09),
 ]
 REGIONS = ["North", "South", "East", "West", "Central"]
+# Real towns served by each regional office: locality, state, lat, lng (inland points, checked against the official India outline
+# and the state boundaries in frontend/public/maps/india_official.geojson by tests/check_map_points.py). The first entry is the
+# RO city itself, where every dealer group's "Central" outlet sits; the other outlets are spread over the remaining towns.
+RO_TOWNS = {
+    "RO-DEL": [("Delhi", "Delhi", 28.6280, 77.2080), ("Dwarka", "Delhi", 28.5921, 77.0460), ("Rohini", "Delhi", 28.7383, 77.0822),
+               ("Gurugram", "Haryana", 28.4595, 77.0266), ("Noida", "Uttar Pradesh", 28.5355, 77.3910),
+               ("Faridabad", "Haryana", 28.4089, 77.3178), ("Ghaziabad", "Uttar Pradesh", 28.6692, 77.4538),
+               ("Sonipat", "Haryana", 28.9931, 77.0151), ("Rohtak", "Haryana", 28.8955, 76.6066), ("Meerut", "Uttar Pradesh", 28.9845, 77.7064),
+               ("Panipat", "Haryana", 29.3909, 76.9635), ("Okhla", "Delhi", 28.5470, 77.2730)],
+    "RO-CHD": [("Chandigarh", "Chandigarh", 30.7333, 76.7794), ("Mohali", "Punjab", 30.6900, 76.7000), ("Panchkula", "Haryana", 30.7000, 76.8750),
+               ("Ludhiana", "Punjab", 30.9010, 75.8573), ("Patiala", "Punjab", 30.3398, 76.3869), ("Ambala", "Haryana", 30.3782, 76.7767),
+               ("Jalandhar", "Punjab", 31.3260, 75.5762), ("Amritsar", "Punjab", 31.6340, 74.8723), ("Shimla", "Himachal Pradesh", 31.1048, 77.1734),
+               ("Kurukshetra", "Haryana", 29.9695, 76.8783), ("Bathinda", "Punjab", 30.2110, 74.9455)],
+    "RO-JAI": [("Jaipur", "Rajasthan", 26.9124, 75.7873), ("Ajmer", "Rajasthan", 26.4499, 74.6399), ("Kota", "Rajasthan", 25.2138, 75.8648),
+               ("Jodhpur", "Rajasthan", 26.2389, 73.0243), ("Udaipur", "Rajasthan", 24.5854, 73.7125), ("Bikaner", "Rajasthan", 28.0229, 73.3119),
+               ("Alwar", "Rajasthan", 27.5530, 76.6346), ("Sikar", "Rajasthan", 27.6094, 75.1399), ("Bhilwara", "Rajasthan", 25.3407, 74.6313),
+               ("Tonk", "Rajasthan", 26.1664, 75.7885)],
+    "RO-LKO": [("Lucknow", "Uttar Pradesh", 26.8467, 80.9462), ("Kanpur", "Uttar Pradesh", 26.4499, 80.3319),
+               ("Varanasi", "Uttar Pradesh", 25.3176, 82.9739), ("Prayagraj", "Uttar Pradesh", 25.4358, 81.8463),
+               ("Gorakhpur", "Uttar Pradesh", 26.7606, 83.3732), ("Ayodhya", "Uttar Pradesh", 26.7922, 82.1998),
+               ("Bareilly", "Uttar Pradesh", 28.3670, 79.4304), ("Agra", "Uttar Pradesh", 27.1767, 78.0081),
+               ("Sitapur", "Uttar Pradesh", 27.5680, 80.6790), ("Rae Bareli", "Uttar Pradesh", 26.2309, 81.2331)],
+    "RO-DDN": [("Dehradun", "Uttarakhand", 30.3165, 78.0322), ("Haridwar", "Uttarakhand", 29.9457, 78.1642), ("Roorkee", "Uttarakhand", 29.8543, 77.8880),
+               ("Rishikesh", "Uttarakhand", 30.0869, 78.2676), ("Haldwani", "Uttarakhand", 29.2183, 79.5130), ("Rudrapur", "Uttarakhand", 28.9900, 79.4150),
+               ("Kashipur", "Uttarakhand", 29.2104, 78.9619), ("Kotdwar", "Uttarakhand", 29.7462, 78.5225), ("Vikasnagar", "Uttarakhand", 30.4686, 77.7739),
+               ("Nainital", "Uttarakhand", 29.3803, 79.4636)],
+    "RO-BLR": [("Bengaluru", "Karnataka", 12.9716, 77.5946), ("Jayanagar", "Karnataka", 12.9250, 77.5938), ("Malleshwaram", "Karnataka", 13.0035, 77.5710),
+               ("Indiranagar", "Karnataka", 12.9784, 77.6408), ("Marathahalli", "Karnataka", 12.9569, 77.7011), ("Hosakote", "Karnataka", 13.0707, 77.7982),
+               ("Devanahalli", "Karnataka", 13.2437, 77.7172), ("Ramanagara", "Karnataka", 12.7209, 77.2799), ("Kolar", "Karnataka", 13.1362, 78.1291),
+               ("Mandya", "Karnataka", 12.5218, 76.8951), ("Hassan", "Karnataka", 13.0072, 76.0962), ("Chikkaballapur", "Karnataka", 13.4355, 77.7315)],
+    "RO-MAA": [("Chennai", "Tamil Nadu", 13.0500, 80.2100), ("Ambattur", "Tamil Nadu", 13.1143, 80.1548), ("Porur", "Tamil Nadu", 13.0382, 80.1565),
+               ("Tambaram", "Tamil Nadu", 12.9249, 80.1000), ("Sriperumbudur", "Tamil Nadu", 12.9675, 79.9419),
+               ("Chengalpattu", "Tamil Nadu", 12.6921, 79.9707), ("Kanchipuram", "Tamil Nadu", 12.8342, 79.7036), ("Vellore", "Tamil Nadu", 12.9165, 79.1325),
+               ("Tiruvallur", "Tamil Nadu", 13.1231, 79.9120), ("Arakkonam", "Tamil Nadu", 13.0843, 79.6706), ("Guindy", "Tamil Nadu", 13.0067, 80.2006)],
+    "RO-HYD": [("Hyderabad", "Telangana", 17.3850, 78.4867), ("Secunderabad", "Telangana", 17.4399, 78.4983), ("Kukatpally", "Telangana", 17.4948, 78.3996),
+               ("LB Nagar", "Telangana", 17.3457, 78.5522), ("Warangal", "Telangana", 17.9689, 79.5941), ("Karimnagar", "Telangana", 18.4386, 79.1288),
+               ("Nizamabad", "Telangana", 18.6725, 78.0941), ("Sangareddy", "Telangana", 17.6140, 78.0816), ("Mahbubnagar", "Telangana", 16.7488, 77.9855),
+               ("Nalgonda", "Telangana", 17.0575, 79.2671), ("Siddipet", "Telangana", 18.1018, 78.8520)],
+    "RO-COK": [("Kochi", "Kerala", 10.0159, 76.3200), ("Aluva", "Kerala", 10.1076, 76.3516), ("Thrissur", "Kerala", 10.5276, 76.2144),
+               ("Kottayam", "Kerala", 9.5916, 76.5222), ("Palakkad", "Kerala", 10.7867, 76.6548), ("Muvattupuzha", "Kerala", 9.9894, 76.5790),
+               ("Perumbavoor", "Kerala", 10.1155, 76.4770), ("Angamaly", "Kerala", 10.1960, 76.3860), ("Thiruvananthapuram", "Kerala", 8.5241, 76.9566),
+               ("Kollam", "Kerala", 8.8932, 76.6341), ("Kozhikode", "Kerala", 11.2588, 75.8004), ("Pathanamthitta", "Kerala", 9.2648, 76.7870)],
+    "RO-VGA": [("Vijayawada", "Andhra Pradesh", 16.5062, 80.6480), ("Guntur", "Andhra Pradesh", 16.3067, 80.4365), ("Eluru", "Andhra Pradesh", 16.7107, 81.0952),
+               ("Rajahmundry", "Andhra Pradesh", 17.0005, 81.8040), ("Ongole", "Andhra Pradesh", 15.5057, 80.0499), ("Tenali", "Andhra Pradesh", 16.2430, 80.6400),
+               ("Nellore", "Andhra Pradesh", 14.4426, 79.9865), ("Gudivada", "Andhra Pradesh", 16.4350, 80.9930), ("Narasaraopet", "Andhra Pradesh", 16.2350, 80.0490),
+               ("Kakinada", "Andhra Pradesh", 16.9891, 82.2175)],
+    "RO-CCU": [("Kolkata", "West Bengal", 22.5726, 88.3639), ("Howrah", "West Bengal", 22.5958, 88.2636), ("Salt Lake", "West Bengal", 22.5867, 88.4171),
+               ("Durgapur", "West Bengal", 23.5204, 87.3119), ("Asansol", "West Bengal", 23.6739, 86.9524), ("Kharagpur", "West Bengal", 22.3460, 87.2320),
+               ("Barasat", "West Bengal", 22.7230, 88.4800), ("Bardhaman", "West Bengal", 23.2324, 87.8615), ("Krishnanagar", "West Bengal", 23.4058, 88.4900),
+               ("Siliguri", "West Bengal", 26.7271, 88.3953), ("Haldia", "West Bengal", 22.0667, 88.0698)],
+    "RO-BBI": [("Bhubaneswar", "Odisha", 20.2961, 85.8245), ("Cuttack", "Odisha", 20.4625, 85.8830), ("Berhampur", "Odisha", 19.3149, 84.7941),
+               ("Sambalpur", "Odisha", 21.4669, 83.9812), ("Rourkela", "Odisha", 22.2604, 84.8536), ("Balasore", "Odisha", 21.4942, 86.9317),
+               ("Angul", "Odisha", 20.8400, 85.1000), ("Jajpur", "Odisha", 20.8500, 86.3333), ("Khordha", "Odisha", 20.1820, 85.6180),
+               ("Puri", "Odisha", 19.8235, 85.8212)],
+    "RO-GAU": [("Guwahati", "Assam", 26.1800, 91.7500), ("Jorhat", "Assam", 26.7509, 94.2037), ("Dibrugarh", "Assam", 27.4728, 94.9120),
+               ("Tezpur", "Assam", 26.6528, 92.7926), ("Nagaon", "Assam", 26.3464, 92.6840), ("Silchar", "Assam", 24.8333, 92.7789),
+               ("Bongaigaon", "Assam", 26.4766, 90.5583), ("Nalbari", "Assam", 26.4446, 91.4390), ("Barpeta", "Assam", 26.3230, 91.0060),
+               ("Sivasagar", "Assam", 26.9826, 94.6425)],
+    "RO-PAT": [("Patna", "Bihar", 25.5941, 85.1376), ("Gaya", "Bihar", 24.7914, 85.0002), ("Muzaffarpur", "Bihar", 26.1209, 85.3647),
+               ("Bhagalpur", "Bihar", 25.2425, 86.9842), ("Darbhanga", "Bihar", 26.1542, 85.8918), ("Hajipur", "Bihar", 25.6858, 85.2146),
+               ("Arrah", "Bihar", 25.5560, 84.6603), ("Begusarai", "Bihar", 25.4182, 86.1272), ("Purnia", "Bihar", 25.7771, 87.4753),
+               ("Biharsharif", "Bihar", 25.1982, 85.5149)],
+    "RO-BOM": [("Mumbai", "Maharashtra", 19.1000, 72.9100), ("Thane", "Maharashtra", 19.2183, 72.9781), ("Vashi", "Maharashtra", 19.0850, 73.0200),
+               ("Kalyan", "Maharashtra", 19.2437, 73.1355), ("Panvel", "Maharashtra", 18.9894, 73.1175), ("Bhiwandi", "Maharashtra", 19.2813, 73.0483),
+               ("Vasai", "Maharashtra", 19.3919, 72.8697), ("Nashik", "Maharashtra", 19.9975, 73.7898), ("Badlapur", "Maharashtra", 19.1550, 73.2650),
+               ("Palghar", "Maharashtra", 19.6967, 72.8650), ("Pen", "Maharashtra", 18.7370, 73.0960)],
+    "RO-PNQ": [("Pune", "Maharashtra", 18.5204, 73.8567), ("Pimpri-Chinchwad", "Maharashtra", 18.6298, 73.7997), ("Hadapsar", "Maharashtra", 18.5089, 73.9260),
+               ("Chakan", "Maharashtra", 18.7606, 73.8636), ("Satara", "Maharashtra", 17.6805, 74.0183), ("Kolhapur", "Maharashtra", 16.7050, 74.2433),
+               ("Baramati", "Maharashtra", 18.1517, 74.5770), ("Ahmednagar", "Maharashtra", 19.0948, 74.7480), ("Solapur", "Maharashtra", 17.6599, 75.9064),
+               ("Lonavala", "Maharashtra", 18.7546, 73.4062)],
+    "RO-AMD": [("Ahmedabad", "Gujarat", 23.0225, 72.5714), ("Gandhinagar", "Gujarat", 23.2156, 72.6369), ("Vadodara", "Gujarat", 22.3072, 73.1812),
+               ("Mehsana", "Gujarat", 23.5880, 72.3693), ("Anand", "Gujarat", 22.5645, 72.9289), ("Nadiad", "Gujarat", 22.6916, 72.8634),
+               ("Rajkot", "Gujarat", 22.3039, 70.8022), ("Surat", "Gujarat", 21.1702, 72.8611), ("Himmatnagar", "Gujarat", 23.5980, 72.9660),
+               ("Sanand", "Gujarat", 22.9920, 72.3810)],
+    "RO-IDR": [("Indore", "Madhya Pradesh", 22.7196, 75.8577), ("Ujjain", "Madhya Pradesh", 23.1765, 75.7885), ("Dewas", "Madhya Pradesh", 22.9676, 76.0534),
+               ("Bhopal", "Madhya Pradesh", 23.2599, 77.4126), ("Ratlam", "Madhya Pradesh", 23.3315, 75.0367), ("Pithampur", "Madhya Pradesh", 22.6100, 75.6800),
+               ("Khargone", "Madhya Pradesh", 21.8236, 75.6100), ("Mhow", "Madhya Pradesh", 22.5524, 75.7565), ("Dhar", "Madhya Pradesh", 22.6013, 75.3025),
+               ("Sehore", "Madhya Pradesh", 23.2032, 77.0844)],
+    "RO-NAG": [("Nagpur", "Maharashtra", 21.1458, 79.0882), ("Wardha", "Maharashtra", 20.7453, 78.6022), ("Amravati", "Maharashtra", 20.9374, 77.7796),
+               ("Chandrapur", "Maharashtra", 19.9615, 79.2961), ("Bhandara", "Maharashtra", 21.1667, 79.6500), ("Kamptee", "Maharashtra", 21.2333, 79.2000),
+               ("Gondia", "Maharashtra", 21.4600, 80.1950), ("Yavatmal", "Maharashtra", 20.3888, 78.1204), ("Akola", "Maharashtra", 20.7002, 77.0082),
+               ("Hinganghat", "Maharashtra", 20.5480, 78.8390)],
+}
 PILOT_OUTLETS = [  # locality, lat, lng, format
     (PILOT_SITE["locality"], PILOT_SITE["lat"], PILOT_SITE["lng"], "ARENA"), ("Hebbal", 13.035, 77.597, "NEXA"), ("Yeshwanthpur", 13.028, 77.54, "ARENA"),
     ("Peenya", 13.03, 77.515, "EXT"), ("Whitefield", 12.969, 77.75, "NEXA"), ("Electronic City", 12.845, 77.66, "ARENA"),
@@ -172,6 +255,50 @@ def _rule(r):
     raise ValueError(r)
 
 
+def demo_network(r):
+    """Anonymised dealer groups around every RO, each outlet at a real town of the RO's area. `r` is the seed's random generator:
+    it is drawn exactly as before the towns were introduced, so formats and demo figures stay the same. Each outlet also carries
+    the point the older seed placed it at (`old`), so carried-over master versions can be moved to the town (fix_outlet_locations)."""
+    fmt_pool = ["ARENA"] * 8 + ["NEXA"] * 5 + ["EXT"] * 2 + ["RURAL"] * 2 + ["NEXA_RURAL", "MASS", "SOW", "QUICK", "BOW"]
+    dealers, outlets = [], []
+    dn = 1
+    for code, name, state, region, rlat, rlng in ROS:
+        towns = RO_TOWNS[code]
+        nxt = 1                                         # next town of this RO for a non-central outlet
+        groups = 2 if code == "RO-BLR" else 2 + r.randint(0, 1)
+        for _g in range(groups):
+            did = f"D{dn:03d}"
+            dname = f"Dealer Group {region[0]}-{dn:02d}"
+            dealers.append((did, dname, region, code, name))
+            for o in range(2 + r.randint(0, 4)):
+                ang = r.random() * math.pi * 2
+                dist = 0.04 + r.random() * (0.08 if o == 0 else 0.9)
+                fmt = "ARENA" if o == 0 else r.choice(fmt_pool)
+                old = (round(rlat + math.sin(ang) * dist, 4), round(rlng + math.cos(ang) * dist * 1.1, 4))
+                if o == 0:
+                    town, t_state, tlat, tlng = towns[0]
+                    oname = f"{dname} – {name} Central"
+                else:
+                    town, t_state, tlat, tlng = towns[nxt]
+                    nxt = nxt + 1 if nxt + 1 < len(towns) else 1
+                    oname = f"{dname} – {town}"
+                j = random.Random(f"{did}-{o}")         # a few hundred metres apart when two dealers share a town
+                lat, lng = round(tlat + (j.random() - 0.5) * 0.03, 4), round(tlng + (j.random() - 0.5) * 0.03, 4)
+                outlets.append({"row": (f"{did}-{o + 1}", oname, fmt, did, code, town if o else name, t_state, lat, lng), "old": old})
+            dn += 1
+    return dealers, outlets
+
+
+def fix_outlet_locations(db: Database):
+    """Master versions published before the towns were introduced (carried across re-seeds) still hold the old random points,
+    some of them in the sea or in a neighbouring state. Move every outlet row that still has its old seeded point to its town."""
+    _d, outs = demo_network(random.Random(20261217))
+    for o in outs:
+        code, oname, _f, _dl, _ro, city, state, lat, lng = o["row"]
+        db.x("UPDATE outlets SET name=?, city=?, state=?, lat=?, lng=? WHERE code=? AND ABS(lat-?)<1e-6 AND ABS(lng-?)<1e-6",
+             (oname, city, state, lat, lng, code, o["old"][0], o["old"][1]))
+
+
 def seed_masters(db: Database, now):
     r = random.Random(20261217)
     db.x("INSERT OR IGNORE INTO master_versions(id, published_at, published_by, notes, source) VALUES(1, ?, 'Seed', "
@@ -197,21 +324,9 @@ def seed_masters(db: Database, now):
     for i, (loc, lat, lng, fmt) in enumerate(PILOT_OUTLETS):
         city = loc if loc in ("Mysuru", "Tumakuru") else "Bengaluru"
         outlets.append((f"{PILOT_DEALER}-{i + 1:02d}", f"{PILOT_SITE['dealer']} – {loc}", fmt, PILOT_DEALER, "RO-BLR", city, "Karnataka", lat, lng))
-    fmt_pool = ["ARENA"] * 8 + ["NEXA"] * 5 + ["EXT"] * 2 + ["RURAL"] * 2 + ["NEXA_RURAL", "MASS", "SOW", "QUICK", "BOW"]
-    dn = 1
-    for code, name, state, region, rlat, rlng in ROS:
-        groups = 2 if code == "RO-BLR" else 2 + r.randint(0, 1)
-        for _g in range(groups):
-            did = f"D{dn:03d}"
-            dname = f"Dealer Group {region[0]}-{dn:02d}"
-            dealers.append((did, dname, region, code, name))
-            for o in range(2 + r.randint(0, 4)):
-                ang = r.random() * math.pi * 2
-                dist = 0.04 + r.random() * (0.08 if o == 0 else 0.9)
-                fmt = "ARENA" if o == 0 else r.choice(fmt_pool)
-                outlets.append((f"{did}-{o + 1}", f"{dname} – {name} {'Central' if o == 0 else f'Outlet {o + 1}'}", fmt, did, code, name, state,
-                                round(rlat + math.sin(ang) * dist, 4), round(rlng + math.cos(ang) * dist * 1.1, 4)))
-            dn += 1
+    d_rows, o_rows = demo_network(r)
+    dealers += d_rows
+    outlets += [o["row"] for o in o_rows]
     db.many("INSERT OR IGNORE INTO dealers(code, name, region, ro, city) VALUES(?,?,?,?,?)", dealers)
     db.many("INSERT OR IGNORE INTO outlets(code, version_id, name, format_code, dealer, ro, city, state, lat, lng) VALUES(?,1,?,?,?,?,?,?,?,?)",
             outlets)

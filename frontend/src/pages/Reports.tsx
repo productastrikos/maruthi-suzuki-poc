@@ -1,12 +1,14 @@
-// Reports & budget: one filter bar (outlet within the user's scope, history period) that the previews and the Excel / PDF
-// downloads honour, a preview of each report, a searchable machine picker, and planned vs actual maintenance spend by quarter
-// for the financial year (April to March) with the annual total. Everything is filtered by the user's scope on the server.
+// Reports & budget. MSIL and dealer roles get the report pack of their role (RoleReports: executive summary, network
+// compliance, region or dealer scorecard). The outlet's own users get the machine-level reports below: one filter bar
+// (history period) that the previews and the Excel / PDF downloads honour, the machine register, one machine's history, and
+// the maintenance spend by quarter for the financial year (April to March). Everything is filtered by scope on the server.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { usePoll, type Any } from '../api'
-import { useFileUrl } from '../auth'
+import { useFileUrl, useSession } from '../auth'
 import { dateYIST, inr } from '../format'
 import { CatIcon, ICalendar, IReport, IX } from '../icons'
 import { DESK_WORDS, machineStatus, StatusChip } from '../status'
+import RoleReports from './RoleReports'
 
 const IDownload = ({ size = 15 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
@@ -76,7 +78,31 @@ function MachinePicker({ items, value, onChange }: { items: Any[]; value: string
 }
 
 // ------------------------------------------------------------------ page
+const PACK_ROLES = ['ho_viewer', 'network_admin', 'regional_viewer', 'dealer_admin']
+
 export default function Reports() {
+  const me = useSession()
+  const [open, setOpen] = useState(false)
+  if (me && PACK_ROLES.includes(me.role)) {
+    // the dealer and the HO admin can also open the pilot outlet's machine-level reports; executives and RO users do not need them
+    const machineLevel = me.role === 'dealer_admin' || me.role === 'network_admin'
+    return (
+      <RoleReports>
+        {machineLevel && (
+          <div className="card rr-more">
+            <button className="rr-more-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <span><b>Machine-level reports · {me.site_name}</b><span className="card-sub">Machine register and one machine's maintenance history (the outlet with machine-level records)</span></span>
+              <span className="btn btn-sm">{open ? 'Hide' : 'Show'}</span></button>
+            {open && <OutletReports embedded />}
+          </div>)}
+      </RoleReports>
+    )
+  }
+  return <OutletReports />
+}
+
+/** Machine-level reports of the outlet: machine register, machine history and the maintenance spend. */
+function OutletReports({ embedded }: { embedded?: boolean }) {
   const file = useFileUrl()
   const [outlet, setOutlet] = useState('')
   const [from, setFrom] = useState('')
@@ -116,23 +142,25 @@ export default function Reports() {
   const bq: Any[] = B?.quarters ?? []
   const annual = B?.annual
   return (
-    <div className="adm">
-      <div className="adm-head">
-        <div><h2>Reports &amp; budget</h2>
-          <div className="sub">Excel and PDF reports of the machines your role can see, and the maintenance spend recorded so far.</div></div>
-        <div className="adm-actions">
-          <a className={`btn btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.pdf${qs}`)}><IReport size={15} /> Overview PDF</a>
-          <a className={`btn btn-primary btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.xlsx${qs}`)}><IDownload /> Overview Excel</a>
-        </div>
-      </div>
+    <div className={embedded ? 'adm adm-embedded' : 'adm'}>
+      {!embedded && (
+        <div className="adm-head">
+          <div><h2>Reports &amp; budget</h2>
+            <div className="sub">Your outlet's machine register, each machine's maintenance history, and the maintenance spend recorded so far.</div></div>
+          <div className="adm-actions">
+            <a className={`btn btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.pdf${qs}`)}><IReport size={15} /> Machine register (PDF)</a>
+            <a className={`btn btn-primary btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.xlsx${qs}`)}><IDownload /> Machine register (Excel)</a>
+          </div>
+        </div>)}
 
       <div className="card">
         <div className="adm-filter">
-          <div className="field"><label>Outlet</label>
-            <div className="tabs adm-seg" role="tablist">
-              <button role="tab" aria-selected={outlet === ''} className={`tab ${outlet === '' ? 'active' : ''}`} onClick={() => setOutlet('')}>All outlets in my scope</button>
-              {options.map((o) => <button key={o.code} role="tab" aria-selected={outlet === o.code} className={`tab ${outlet === o.code ? 'active' : ''}`} onClick={() => setOutlet(o.code)}>{o.name}</button>)}
-            </div></div>
+          {!embedded && options.length > 1 && (
+            <div className="field"><label>Outlet</label>
+              <div className="tabs adm-seg" role="tablist">
+                <button role="tab" aria-selected={outlet === ''} className={`tab ${outlet === '' ? 'active' : ''}`} onClick={() => setOutlet('')}>All outlets</button>
+                {options.map((o) => <button key={o.code} role="tab" aria-selected={outlet === o.code} className={`tab ${outlet === o.code ? 'active' : ''}`} onClick={() => setOutlet(o.code)}>{o.name}</button>)}
+              </div></div>)}
           <div className="field"><label><ICalendar size={13} /> History from</label><input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} /></div>
           <div className="field"><label>to</label><input type="date" value={to} min={from || undefined} max={today} onChange={(e) => setTo(e.target.value)} /></div>
           <div className="field adm-grow"><label>Quick period</label>
@@ -140,22 +168,21 @@ export default function Reports() {
         </div>
         <div className="foot-note">
           {badRange ? <span className="tone-bad">The 'from' date must be on or before the 'to' date.</span>
-            : <span>Previews and downloads use these filters: {ov.data?.outlet_name ?? 'all outlets'} · history {ov.data?.period?.label ?? 'all recorded'}.
-              The budget always covers the whole financial year.</span>}
+            : <span>Previews and downloads use this period: history {ov.data?.period?.label ?? 'all recorded'}.{embedded ? '' : ' The budget always covers the whole financial year.'}</span>}
           {(outlet || from || to) && <button className="btn btn-sm btn-ico" style={{ marginLeft: 'auto' }} onClick={() => { setOutlet(''); setFrom(''); setTo('') }}><IX size={12} /> Clear filters</button>}
         </div>
       </div>
 
       <div className="adm-cols">
         <div className="card adm-report">
-          <div className="card-head"><div><div className="card-title">Overview report</div>
-            <div className="card-sub">Every machine in scope with status, schedule, next due date and remarks{from || to ? ', plus jobs done and spend in the period' : ''}; the Excel file adds a sheet per outlet.</div></div>
+          <div className="card-head"><div><div className="card-title">Machine register</div>
+            <div className="card-sub">Every machine with status, schedule, next due date and remarks{from || to ? ', plus jobs done and spend in the period' : ''}.</div></div>
             <div className="adm-btns nowrap">
               <a className={`btn btn-sm btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.xlsx${qs}`)}><IDownload size={13} /> Excel</a>
               <a className={`btn btn-sm btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.pdf${qs}`)}><IReport size={13} /> PDF</a></div></div>
           {!ov.data ? <div className="loading">{badRange ? 'Fix the dates to see the preview.' : 'Loading the preview…'}</div> : (
             <>
-              <div className="adm-report-meta"><b>{ov.data.count}</b> machine{ov.data.count === 1 ? '' : 's'} · <b>{ov.data.outlets.count.toLocaleString('en-IN')}</b> outlet{ov.data.outlets.count === 1 ? '' : 's'} in the summary</div>
+              <div className="adm-report-meta"><b>{ov.data.count}</b> machine{ov.data.count === 1 ? '' : 's'}{embedded ? '' : <> · <b>{ov.data.outlets.count.toLocaleString('en-IN')}</b> outlet{ov.data.outlets.count === 1 ? '' : 's'} in the summary</>}</div>
               {rows.length ? (
                 <div className="table-wrap"><table className="t adm-t">
                   <thead><tr><th>Machine</th><th>Status</th><th>Next job</th>{ov.data.period ? <><th className="num">Jobs in period</th><th className="num">Spend</th></> : <th>Next due</th>}</tr></thead>
@@ -166,7 +193,7 @@ export default function Reports() {
                         : <td>{r.next_due ? dateYIST(r.next_due) : '—'}</td>}</tr>))}</tbody>
                 </table>{rows.length > 8 && <div className="foot-note">+{rows.length - 8} more machines in the download</div>}</div>
               ) : <div className="adm-pad adm-hint">{pilotOnly || !options.length ? 'No machine-level records for this choice.' : 'Machine-level records exist for the pilot workshop only; other outlets are summarised.'}</div>}
-              {!pilotOnly && ov.data.outlets.count > 1 && (
+              {!embedded && !pilotOnly && ov.data.outlets.count > 1 && (
                 <div className="table-wrap adm-sub-table"><table className="t adm-t">
                   <thead><tr><th>Outlet (first {Math.min(ov.data.outlets.rows.length, 8)})</th><th>Format</th><th className="num">Machines</th><th className="num">On time</th></tr></thead>
                   <tbody>{ov.data.outlets.rows.map((o: Any) => <tr key={o.code}><td>{o.name}<br /><span className="adm-hint">{o.dealer_name}</span></td><td>{o.format_name}</td>
@@ -176,7 +203,7 @@ export default function Reports() {
         </div>
 
         <div className="card adm-report">
-          <div className="card-head"><div><div className="card-title">Machine report</div>
+          <div className="card-head"><div><div className="card-title">Machine history</div>
             <div className="card-sub">One machine: maintenance history{from || to ? ' in the period' : ''}, purchase cost, total spend to date and current value after depreciation.</div></div>
             <div className="adm-btns nowrap">
               <a className={`btn btn-sm btn-ico ${mid && !badRange ? '' : 'disabled'}`} aria-disabled={!mid} href={mid ? file(`/api/v1/reports/machine/${mid}.xlsx${period}`) : undefined}><IDownload size={13} /> Excel</a>
@@ -202,7 +229,7 @@ export default function Reports() {
         </div>
       </div>
 
-      <div className="card">
+      {!embedded && <div className="card">
         <div className="card-head"><div><div className="card-title">Maintenance budget{B?.fy ? ` · ${B.fy}` : ''}</div>
           <div className="card-sub">No budget has been set for this workshop, so there is nothing to compare against yet.</div></div></div>
         {!B ? <div className="loading">Loading…</div> : (
@@ -222,7 +249,7 @@ export default function Reports() {
             <ul className="assumptions adm-pad-x">{(B.assumptions ?? []).map((a: string) => <li key={a}>{a}</li>)}</ul>
             <div style={{ height: 14 }} />
           </>)}
-      </div>
+      </div>}
     </div>
   )
 }

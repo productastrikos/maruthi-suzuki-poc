@@ -48,7 +48,7 @@ export default function Onboarding({ step }: { step: number }) {
         <span className="pill-count">STEP {step} OF 5</span>
       </div>
 
-      <div className="grid row-main">
+      <div>
         <div className="card">
           <Stepper step={step} />
           <div style={{ padding: 18 }}>
@@ -154,21 +154,6 @@ export default function Onboarding({ step }: { step: number }) {
           </div>
         </div>
 
-        <div className="card">
-          <div className="card-head"><div><div className="card-title">How onboarding works</div><div className="card-sub">Hierarchy: MSIL HO → Region → RO → Parent dealer → Workshop → Users</div></div></div>
-          <div className="timeline" style={{ paddingTop: 12 }}>
-            {[
-              ['MSIL HO maintains the dealer master and the default equipment list', 'k-assigned'],
-              ['Parent dealer registers with its MSIL dealer code and verifies by OTP', 'k-assigned'],
-              ['Dealer adds its workshops (pin on map) and invites workshop managers and technicians', 'k-assigned'],
-              ['Regional office approves – workshops are activated', 'k-in_progress'],
-              ['Technicians add each machine from the shop floor and pick the exact type (for example the two-post lift type)', ''],
-              ['Maintenance schedules, reminders and dashboards start automatically', ''],
-            ].map(([t, k], i) => (
-              <div className="tl-item" key={i}><span className={`tl-dot ${k}`} /><div className="tl-text">{t}</div></div>
-            ))}
-          </div>
-        </div>
       </div>
     </>
   )

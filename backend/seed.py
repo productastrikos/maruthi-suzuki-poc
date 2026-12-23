@@ -14,6 +14,7 @@ from shared.registry import EDGE_RULES, IST, LIFT_IDS, LIFT_IOT, WORK_END_H, WOR
 from .analytics import DAY, compute_baselines, day_start
 from .db import DB_PATH, Database
 from .governance import fill_plan_meta, seed_governance
+from .masters import fix_outlet_locations
 from .planner import export_user_data, import_user_data, seed_plans, seed_samples
 from .storyline import seed_story
 
@@ -506,6 +507,7 @@ def seed(now=None, backlog_minutes=20, verbose=True, keep_user_data=True):
     seed_governance(db, now)
     if carried:
         import_user_data(db, carried)
+    fix_outlet_locations(db)                  # master versions published before the outlets moved to real towns
     fill_plan_meta(db)
     db.set_meta("history_until", cutoff)
     db.set_meta("lift_trip", db_meta_trip)

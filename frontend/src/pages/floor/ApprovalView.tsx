@@ -20,7 +20,8 @@ function slaText(state: string): string {
   return t('ap.slaState', { state })
 }
 
-export function ApprovalView({ w, reasons, onDone }: { w: Any; reasons: string[]; onDone: () => void }) {
+/** base: where the decision is posted (the Dealer Admin decides escalated jobs through /api/v1/escalations/approvals). */
+export function ApprovalView({ w, reasons, onDone, base = '/api/v1/approvals' }: { w: Any; reasons: string[]; onDone: () => void; base?: string }) {
   useLang()
   const file = useFileUrl()
   const [mode, setMode] = useState<'view' | 'back'>('view')
@@ -31,7 +32,7 @@ export function ApprovalView({ w, reasons, onDone }: { w: Any; reasons: string[]
   const act = async (kind: 'approve' | 'send-back') => {
     setBusy(true); setErr('')
     try {
-      await postJSON(`/api/v1/approvals/${w.id}/${kind}`, kind === 'approve' ? {} : {
+      await postJSON(`${base}/${w.id}/${kind}`, kind === 'approve' ? {} : {
         reason, proofs: voice ? [{ kind: 'voice_note', filename: 'approver-note.webm', mime: voice.mime, data: voice.data }] : [],
       })
       notifyChanged()
