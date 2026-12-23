@@ -17,7 +17,8 @@ The phone app lives at **`/app/`** (e.g. https://maruthi.astrikos.xyz:8443/app/)
 `serve -s` (or nginx `try_files … /index.html`) answering `/app/` with `index.html` is all it needs. There must be **no
 `dist/app/` folder**: `serve` lists a real folder ("Files within dist/app/") instead of serving the app. The phone app's
 manifest and service worker therefore sit at the top level (`/machine-care.webmanifest`, `/app-sw.js`), and the build fails
-if `public/app/` comes back. After pulling: `cd frontend && npm run build && pm2 restart maruthi_3375`, then check
+if `public/app/` comes back. `dist/serve.json` rewrites `/app` and `/app/**` to `index.html`, so the phone app works even if
+`serve` was started without `-s` (pm2 can drop the flag; check with `pm2 describe maruthi_3375`, "script args"). After pulling: `cd frontend && npm run build && pm2 restart maruthi_3375`, then check
 `curl -sk https://maruthi.astrikos.xyz:8443/app/ | head -3` shows `<!doctype html>` (not a file listing).
 
 Port registry row (append to §6 of the context): `| maruthi | 3375 | 4375 (+4376 internal) | live |`
