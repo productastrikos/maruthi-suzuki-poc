@@ -18,19 +18,19 @@ export default function DealerView({ dealerId }: { dealerId: string }) {
   return (
     <>
       <div className="page-head">
-        <div><h2>{name}</h2><div className="sub">Parent dealer · RO {s.outlets[0].ro_name} · {s.count} outlets · machine maintenance across all outlets</div></div>
+        <div><h2>{name}</h2><div className="sub">Parent dealer · RO {s.outlets[0].ro_name} · {s.count} outlets · equipment maintenance across all outlets</div></div>
       </div>
       <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-        <KpiCard icon={<IGrid />} title="Outlets" value={s.count} subs={[{ lbl: 'Machines', val: s.outlets.reduce((a: number, o: Any) => a + o.machines, 0) }]} status={{ text: 'IN YOUR SCOPE', tone: 'muted' }} />
+        <KpiCard icon={<IGrid />} title="Outlets" value={s.count} subs={[{ lbl: 'Equipment', val: s.outlets.reduce((a: number, o: Any) => a + o.machines, 0) }]} status={{ text: 'IN YOUR SCOPE', tone: 'muted' }} />
         <KpiCard icon={<IActivity />} title="On-time maintenance" value={k.on_time.value} unit="%" subs={[{ lbl: 'Previous 90 days', val: `${k.on_time.prev}%` }]} status={{ text: k.on_time.value >= 90 ? 'ON TRACK' : 'NEEDS ATTENTION', tone: k.on_time.value >= 90 ? 'good' : 'warn' }} />
-        <KpiCard icon={<IGauge />} title="Machine availability" value={num(k.availability.value, 1)} unit="%" subs={[{ lbl: 'Not working', val: k.not_working.value }]} status={{ text: 'MACHINES WORKING', tone: 'good' }} />
+        <KpiCard icon={<IGauge />} title="Equipment availability" value={num(k.availability.value, 1)} unit="%" subs={[{ lbl: 'Out of service', val: k.not_working.value }]} status={{ text: 'EQUIPMENT WORKING', tone: 'good' }} />
         <KpiCard icon={<IAlert />} title="Late maintenance" value={k.late.value} unit="jobs" subs={[{ lbl: 'Missing mandatory', val: s.missing_mandatory.length }]} status={{ text: k.late.value ? 'FOLLOW UP' : 'NONE LATE', tone: k.late.value ? 'warn' : 'good' }} />
       </div>
       <div className="grid row-charts" style={{ marginTop: 0, marginBottom: 14 }}>
         <div className="card">
           <div className="card-head" style={{ paddingBottom: 10 }}><div><div className="card-title">Outlets on the map</div><div className="card-sub">Dot colour = on-time maintenance · blue ring = pilot outlet</div></div></div>
           <IndiaMap outlets={s.outlets} onPick={setPicked} picked={picked} height={430} />
-          {picked && <div className="outlet-card"><b>{picked.name}</b><div className="card-sub">{picked.format_name} · {picked.on_time_pct}% on time · {picked.machines} machines</div>
+          {picked && <div className="outlet-card"><b>{picked.name}</b><div className="card-sub">{picked.format_name} · {picked.on_time_pct}% on time · {picked.machines} equipment</div>
             {picked.pilot && <a className="btn btn-sm btn-primary" href="#/equipment" style={{ marginTop: 6 }}>Open outlet</a>}</div>}
         </div>
         <div className="card">
@@ -51,10 +51,10 @@ export default function DealerView({ dealerId }: { dealerId: string }) {
         </div>
       </div>
       <div className="card">
-        <div className="card-head"><div><div className="card-title">Outlets</div><div className="card-sub">Open the pilot outlet's machine register</div></div></div>
+        <div className="card-head"><div><div className="card-title">Outlets</div><div className="card-sub">Open the pilot outlet's equipment register</div></div></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
-            <thead><tr><th>Outlet</th><th>Format</th><th className="num">Machines</th><th>On-time</th><th className="num">Availability</th><th className="num">Late</th><th className="num">Not working</th><th></th></tr></thead>
+            <thead><tr><th>Outlet</th><th>Format</th><th className="num">Equipment</th><th>On-time</th><th className="num">Availability</th><th className="num">Late</th><th className="num">Out of service</th><th></th></tr></thead>
             <tbody>{s.outlets.map((o: Any) => (
               <tr key={o.code}><td><b>{o.name}</b><div className="card-sub">{o.code} · {o.city}</div></td><td>{o.format_name}</td><td className="num">{o.machines}</td>
                 <td><b style={{ color: onTimeColor(o.on_time_pct) }}>{o.on_time_pct}%</b></td><td className="num">{o.availability_pct}%</td><td className="num">{o.late}</td>

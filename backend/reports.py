@@ -121,7 +121,7 @@ def machine(wf, user, asset_id, fmt, now=None, period=None):
     now = now or time.time()
     per = period
     if not wf.auth.sees_outlet(user, PILOT_OUTLET):
-        raise PermissionError("This machine is outside your scope")
+        raise PermissionError("This equipment is outside your scope")
     m = wf.machine(asset_id, now)
     if per:
         m["history"] = [r for r in m["history"] if per["from"] <= r["ts"] < per["to"]]
@@ -228,7 +228,7 @@ def scorecard(wf, user, fmt, now=None):
     now = now or time.time()
     pack = PACKS.get(user["role"])
     if not pack:
-        raise PermissionError("Your reports are the machine register and the machine history")
+        raise PermissionError("Your reports are the equipment register and equipment history")
     s = wf.network_summary(user, {}, now)
     rows, k = s["outlets"], s["kpis"]
     miss = {m["outlet"]: m["missing"] for m in s["missing_mandatory"]}
@@ -347,7 +347,7 @@ def _pack_file(out, user, fmt, now):
                  ("Best performing outlets", OUT_HEAD, _out_rows(out["best"]), ow, None),
                  ("Risks and benefits", None, [], None, [
                      f"Outlets below the {TARGET_ON_TIME}% target: {r['below_target']} (below 75%: {r['below_75']}).",
-                     f"Outlets with a machine not working now: {r['with_breakdown']}. Outlets missing a mandatory machine: {r['missing_mandatory']}.",
+                     f"Outlets with a breakdown: {r['with_breakdown']}. Outlets missing required equipment: {r['missing_mandatory']}.",
                      f"Benefits ({b['label'].lower()}): {_inr(b['cost_saved_month'])} cost saved and {b['man_days_month']} man-days saved per month.",
                      *[f"Assumption: {x}" for x in b["basis"]],
                      *([f"Recorded maintenance spend {out['spend']['fy']} ({out['spend']['outlet']}): {_inr(out['spend']['actual'])} on "
@@ -362,7 +362,7 @@ def _pack_file(out, user, fmt, now):
         fh, fr = fh + ["Missing mandatory"], [row + [g["missing_outlets"]] for row, g in zip(fr, out["by_format"])]
         secs += [("Compliance with the master lists", None, [], None, [
                      f"Outlets with every mandatory machine: {c['outlets_compliant_pct']}% ({out['outlets'] - c['outlets_missing']} of {out['outlets']}).",
-                     f"Outlets missing a mandatory machine: {c['outlets_missing']} · machines missing in total: {c['machines_missing']}.",
+                     f"Outlets missing required equipment: {c['outlets_missing']} · machines missing in total: {c['machines_missing']}.",
                      f"Outlets with AMC / calibration cover below 60%: {c['low_coverage']} · outlets without a map location: {c['unlocated']}."]),
                  ("Mandatory machines missing, by outlet", mh, mr, [2.4, 1.4, 1.6, 1, 1.8, 0.5, 0.5], None),
                  ("By outlet format", fh, fr, None, None)]

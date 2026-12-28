@@ -2,6 +2,7 @@
 // compliance, region or dealer scorecard). The outlet's own users get the machine-level reports below: one filter bar
 // (history period) that the previews and the Excel / PDF downloads honour, the machine register, one machine's history, and
 // the maintenance spend by quarter for the financial year (April to March). Everything is filtered by scope on the server.
+import { shortName, shortTask } from '../workshopText'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { usePoll, type Any } from '../api'
 import { useFileUrl, useSession } from '../auth'
@@ -49,7 +50,7 @@ function MachinePicker({ items, value, onChange }: { items: Any[]; value: string
       <button type="button" className={`adm-pick-btn ${open ? 'open' : ''}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => { setOpen(!open); setHi(0) }}>
         {cur ? <><span className="eq-ico"><CatIcon id={cur.cat_id ?? (cur.kind === 'lift' ? 'lift-2p' : null)} size={14} /></span>
           <span className="adm-pick-main"><b>{cur.name}</b><span className="adm-hint">{cur.location || cur.category}{cur.retired ? ' · deactivated' : ''}</span></span></>
-          : <span className="adm-pick-main"><span className="adm-hint">Choose a machine…</span></span>}
+          : <span className="adm-pick-main"><span className="adm-hint">Choose equipment…</span></span>}
         <IChevron />
       </button>
       {open && (
@@ -70,7 +71,7 @@ function MachinePicker({ items, value, onChange }: { items: Any[]; value: string
                 <span className="adm-pick-main"><b>{i.name}</b><span className="adm-hint">{i.location || i.category}</span></span>
                 {i.retired ? <StatusChip kind="stopped" text="Deactivated" /> : null}
               </button>))}
-            {!list.length && <div className="adm-hint" style={{ padding: 10 }}>No machine matches.</div>}
+            {!list.length && <div className="adm-hint" style={{ padding: 10 }}>No equipment matches.</div>}
           </div>
         </div>)}
     </div>
@@ -91,7 +92,7 @@ export default function Reports() {
         {machineLevel && (
           <div className="card rr-more">
             <button className="rr-more-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <span><b>Machine-level reports · {me.site_name}</b><span className="card-sub">Machine register and one machine's maintenance history (the outlet with machine-level records)</span></span>
+              <span><b>Equipment-level reports · {me.site_name}</b><span className="card-sub">Equipment register and service history</span></span>
               <span className="btn btn-sm">{open ? 'Hide' : 'Show'}</span></button>
             {open && <OutletReports embedded />}
           </div>)}
@@ -145,12 +146,7 @@ function OutletReports({ embedded }: { embedded?: boolean }) {
     <div className={embedded ? 'adm adm-embedded' : 'adm'}>
       {!embedded && (
         <div className="adm-head">
-          <div><h2>Reports &amp; budget</h2>
-            <div className="sub">Your outlet's machine register, each machine's maintenance history, and the maintenance spend recorded so far.</div></div>
-          <div className="adm-actions">
-            <a className={`btn btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.pdf${qs}`)}><IReport size={15} /> Machine register (PDF)</a>
-            <a className={`btn btn-primary btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.xlsx${qs}`)}><IDownload /> Machine register (Excel)</a>
-          </div>
+          <h2>Reports &amp; budget</h2>
         </div>)}
 
       <div className="card">
@@ -168,70 +164,71 @@ function OutletReports({ embedded }: { embedded?: boolean }) {
         </div>
         <div className="foot-note">
           {badRange ? <span className="tone-bad">The 'from' date must be on or before the 'to' date.</span>
-            : <span>Previews and downloads use this period: history {ov.data?.period?.label ?? 'all recorded'}.{embedded ? '' : ' The budget always covers the whole financial year.'}</span>}
+            : <span>{ov.data?.period?.label ?? 'All history'}{!embedded && ' · Budget covers the full financial year'}</span>}
           {(outlet || from || to) && <button className="btn btn-sm btn-ico" style={{ marginLeft: 'auto' }} onClick={() => { setOutlet(''); setFrom(''); setTo('') }}><IX size={12} /> Clear filters</button>}
         </div>
       </div>
 
       <div className="adm-cols">
         <div className="card adm-report">
-          <div className="card-head"><div><div className="card-title">Machine register</div>
-            <div className="card-sub">Every machine with status, schedule, next due date and remarks{from || to ? ', plus jobs done and spend in the period' : ''}.</div></div>
+          <div className="card-head"><div><div className="card-title">Equipment register</div>
+            </div>
             <div className="adm-btns nowrap">
               <a className={`btn btn-sm btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.xlsx${qs}`)}><IDownload size={13} /> Excel</a>
               <a className={`btn btn-sm btn-ico ${badRange ? 'disabled' : ''}`} href={file(`/api/v1/reports/overview.pdf${qs}`)}><IReport size={13} /> PDF</a></div></div>
           {!ov.data ? <div className="loading">{badRange ? 'Fix the dates to see the preview.' : 'Loading the preview…'}</div> : (
             <>
-              <div className="adm-report-meta"><b>{ov.data.count}</b> machine{ov.data.count === 1 ? '' : 's'}{embedded ? '' : <> · <b>{ov.data.outlets.count.toLocaleString('en-IN')}</b> outlet{ov.data.outlets.count === 1 ? '' : 's'} in the summary</>}</div>
+              <details className="report-preview"><summary>Preview register ({ov.data.count})</summary>
               {rows.length ? (
                 <div className="table-wrap"><table className="t adm-t">
-                  <thead><tr><th>Machine</th><th>Status</th><th>Next job</th>{ov.data.period ? <><th className="num">Jobs in period</th><th className="num">Spend</th></> : <th>Next due</th>}</tr></thead>
+                  <thead><tr><th>Equipment</th><th>Status</th><th>Next job</th>{ov.data.period ? <><th className="num">Jobs in period</th><th className="num">Spend</th></> : <th>Next due</th>}</tr></thead>
                   <tbody>{rows.slice(0, 8).map((r) => (
-                    <tr key={r.id}><td><b>{r.name}</b><br /><span className="adm-hint">{r.bay}</span></td><td>{rowStatus(r)}</td>
-                      <td>{r.next_task ?? <span className="adm-hint">No plan</span>}</td>
+                    <tr key={r.id}><td><b title={r.bay}>{shortName(r.name)}</b></td><td>{rowStatus(r)}</td>
+                      <td title={r.next_task}>{shortTask(r.next_task) || <span className="adm-hint">No plan</span>}</td>
                       {ov.data.period ? <><td className="num">{r.jobs_in_period}</td><td className="num">{r.spend_in_period ? inr(r.spend_in_period) : '—'}</td></>
                         : <td>{r.next_due ? dateYIST(r.next_due) : '—'}</td>}</tr>))}</tbody>
-                </table>{rows.length > 8 && <div className="foot-note">+{rows.length - 8} more machines in the download</div>}</div>
-              ) : <div className="adm-pad adm-hint">{pilotOnly || !options.length ? 'No machine-level records for this choice.' : 'Machine-level records exist for the pilot workshop only; other outlets are summarised.'}</div>}
+                </table>{rows.length > 8 && <div className="foot-note">+{rows.length - 8} more equipment in the download</div>}</div>
+              ) : <div className="adm-pad adm-hint">{pilotOnly || !options.length ? 'No equipment records for this selection.' : 'Equipment-level records exist for the pilot workshop only; other outlets are summarised.'}</div>}
               {!embedded && !pilotOnly && ov.data.outlets.count > 1 && (
                 <div className="table-wrap adm-sub-table"><table className="t adm-t">
-                  <thead><tr><th>Outlet (first {Math.min(ov.data.outlets.rows.length, 8)})</th><th>Format</th><th className="num">Machines</th><th className="num">On time</th></tr></thead>
+                  <thead><tr><th>Outlet (first {Math.min(ov.data.outlets.rows.length, 8)})</th><th>Format</th><th className="num">Equipment</th><th className="num">On time</th></tr></thead>
                   <tbody>{ov.data.outlets.rows.map((o: Any) => <tr key={o.code}><td>{o.name}<br /><span className="adm-hint">{o.dealer_name}</span></td><td>{o.format_name}</td>
                     <td className="num">{o.machines ?? '—'}</td><td className="num">{o.on_time_pct != null ? `${o.on_time_pct}%` : '—'}</td></tr>)}</tbody>
                 </table></div>)}
+              </details>
             </>)}
         </div>
 
         <div className="card adm-report">
-          <div className="card-head"><div><div className="card-title">Machine history</div>
-            <div className="card-sub">One machine: maintenance history{from || to ? ' in the period' : ''}, purchase cost, total spend to date and current value after depreciation.</div></div>
+          <div className="card-head"><div><div className="card-title">Equipment history</div>
+            </div>
             <div className="adm-btns nowrap">
               <a className={`btn btn-sm btn-ico ${mid && !badRange ? '' : 'disabled'}`} aria-disabled={!mid} href={mid ? file(`/api/v1/reports/machine/${mid}.xlsx${period}`) : undefined}><IDownload size={13} /> Excel</a>
               <a className={`btn btn-sm btn-ico ${mid && !badRange ? '' : 'disabled'}`} aria-disabled={!mid} href={mid ? file(`/api/v1/reports/machine/${mid}.pdf${period}`) : undefined}><IReport size={13} /> PDF</a></div></div>
           <div className="adm-pad">
-            {machines.error && !items.length ? <div className="adm-hint">Machine-level records exist for the pilot workshop only, which is outside your scope.</div>
-              : <div className="field"><label>Machine</label><MachinePicker items={items} value={mid} onChange={setMid} /></div>}
+            {machines.error && !items.length ? <div className="adm-hint">Equipment-level records exist for the pilot workshop only, which is outside your scope.</div>
+              : <div className="field"><label>Equipment</label><MachinePicker items={items} value={mid} onChange={setMid} /></div>}
           </div>
           {mid && (!mrep.data ? <div className="loading">Loading the preview…</div> : (
             <>
-              <div className="adm-kv adm-pad-x">{mrep.data.info.filter((x: [string, string]) => !['Machine', 'Outlet', 'Depreciation'].includes(x[0])).map(([k, v]: [string, string]) => (
+              <div className="adm-kv adm-pad-x">{mrep.data.info.filter((x: [string, string]) => !['Equipment', 'Outlet', 'Depreciation'].includes(x[0])).map(([k, v]: [string, string]) => (
                 <Fragment key={k}><span>{k}</span><span>{k === 'Status' ? rowStatus({ status: mrep.data.status, retired: mrep.data.retired }) : String(v ?? '—')}</span></Fragment>))}</div>
               {mrep.data.history.length ? (
                 <div className="table-wrap"><table className="t adm-t">
-                  <thead><tr><th>Date</th><th>Work done</th><th>Done by</th><th className="num">Cost</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Log service</th><th>Done by</th><th className="num">Cost</th></tr></thead>
                   <tbody>{mrep.data.history.map((h: Any, i: number) => <tr key={i}><td style={{ whiteSpace: 'nowrap' }}>{dateYIST(h.ts)}</td>
                     <td>{h.summary}<br /><span className="adm-hint">{h.kind}{h.documents ? ` · ${h.documents} document${h.documents > 1 ? 's' : ''}` : ''}</span></td>
                     <td>{h.by}</td><td className="num">{h.cost ? inr(h.cost) : '—'}</td></tr>)}</tbody>
                 </table>{mrep.data.history_count > mrep.data.history.length && <div className="foot-note">+{mrep.data.history_count - mrep.data.history.length} more entries in the download</div>}</div>
               ) : <div className="adm-pad adm-hint">No maintenance recorded{from || to ? ' in this period' : ''}.</div>}
             </>))}
-          {!mid && <div className="adm-pad adm-hint">Choose a machine to see its key facts and latest maintenance before downloading.</div>}
+
         </div>
       </div>
 
       {!embedded && <div className="card">
         <div className="card-head"><div><div className="card-title">Maintenance budget{B?.fy ? ` · ${B.fy}` : ''}</div>
-          <div className="card-sub">No budget has been set for this workshop, so there is nothing to compare against yet.</div></div></div>
+          <div className="card-sub">No budget set for this workshop.</div></div></div>
         {!B ? <div className="loading">Loading…</div> : (
           <>
             <div className="adm-stats adm-pad">

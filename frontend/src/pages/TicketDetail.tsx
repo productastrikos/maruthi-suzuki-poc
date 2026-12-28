@@ -4,6 +4,7 @@ import { SHOW_IOT } from '../config'
 import { clock, dateIST, dateTimeIST, inr, num } from '../format'
 import { IBack, IMsg, ISpark } from '../icons'
 import { ContactVendor, Impact, Priority, SlaText, TicketStatus } from '../maint'
+import { shortName, shortTask } from '../workshopText'
 import { ProofChips, RepairDoneModal } from '../serviceUi'
 
 function SlaRow({ label, c, hours }: { label: string; c: Any; hours?: number }) {
@@ -53,87 +54,101 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
   ]
 
   return (
-    <>
-      <div style={{ marginBottom: 10 }}><a href="#/tickets" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><IBack size={14} /> Breakdown Tickets</a></div>
-      <div className="card" style={{ marginBottom: 14 }}>
-        <div className="card-head" style={{ paddingBottom: 12 }}>
+    <div className="repair-page">
+      <div className="repair-nav">
+        <a href="#/tickets"><IBack size={15} /> Breakdown tickets</a>
+        <span>{t.id}</span>
+      </div>
+      <section className="card repair-head">
+        <div className="repair-title">
           <div>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className="badge b-slate mono">{t.id}</span>
-              <TicketStatus s={t.status} /><Priority p={t.priority} /><Impact i={t.impact} />
-              {t.escalated_at && open && <span className="badge b-purple">ESCALATED</span>}
-              <span className="badge b-blue">{t.source.toUpperCase()}</span>
+            <h2>{shortTask(t.title)}</h2>
+            <div className="repair-location">
+              {t.asset.kind === 'lift' ? <a href={SHOW_IOT ? `#/lift/${t.asset_id}` : '#/monitoring'}><b>{shortName(t.asset.name)}</b></a> : <b>{shortName(t.asset.name)}</b>} · {t.asset.location}
             </div>
-            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>{t.title}</div>
-            <div className="card-sub" style={{ fontSize: 12.5 }}>
-              {t.asset.kind === 'lift' ? <a href={SHOW_IOT ? `#/lift/${t.asset_id}` : '#/monitoring'}><b>{t.asset.name}</b></a> : <b>{t.asset.name}</b>} · {t.asset.location} · {t.asset.asset_tag} · S/N {t.asset.serial}
+          </div>
+          <div className="repair-state">
+            <TicketStatus s={t.status} />
+            {open && t.status !== 'waiting_approval' && <Impact i={t.impact} />}
+            {t.escalated_at && open && <span className="badge b-purple">Escalated</span>}
+          </div>
+        </div>
+        <div className="repair-controls">
+          <div className="repair-owner">
+            <span>Assigned to</span>
+            <b>{t.sla.assignee?.name ?? 'Unassigned'}</b>
+          </div>
+          {t.status !== 'closed' && <>
+            <details className="repair-assign">
+              <summary>{t.sla.assignee ? 'Reassign' : 'Assign'}</summary>
+              <div>
+                <select className="role-select" aria-label="Choose assignee" value={assignee} onChange={e => setAssignee(e.target.value)}>
+                  <option value="">Choose assignee…</option>
+                  <optgroup label="In-house">{t.assignee_options.filter((o: Any) => o.type === 'in_house').map((o: Any) => <option key={o.id} value={o.id}>{o.name} – {o.detail}</option>)}</optgroup>
+                  <optgroup label="Vendors">{t.assignee_options.filter((o: Any) => o.type === 'vendor').map((o: Any) => <option key={o.id} value={o.id}>{o.name}{o.recommended ? ' ★ AMC' : ''}</option>)}</optgroup>
+                </select>
+                <button className="btn" disabled={!assignee || busy} onClick={() => { act(`/api/v1/tickets/${t.id}/assign`, { assignee_id: assignee }); setAssignee('') }}>Assign</button>
+              </div>
+            </details>
+            <button className="btn" onClick={() => setContact(true)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IMsg size={14} /> Contact {t.vendor ? 'vendor' : 'assignee'}</button>
+            <div className="repair-progress">
+              {['open', 'assigned'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress')}>Mark on site</button>}
+              {['assigned', 'in_progress'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('waiting_parts', { note: 'spares ordered' })}>Waiting for parts</button>}
+              {t.status === 'waiting_parts' && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress', { note: 'parts received' })}>Parts received</button>}
+              {open && t.status !== 'waiting_approval' && <button className="btn btn-primary" disabled={busy} onClick={() => setResolve('resolved')}>Log repair</button>}
+              {t.status === 'waiting_approval' && <a className="btn btn-primary" href="#/approvals">Open approvals</a>}
             </div>
-            <div className="card-sub">Opened {dateTimeIST(t.opened_at)} by {t.reported_by} · Category {t.category}</div>
+          </>}
+        </div>
+      </section>
+
+      <div className="grid row-ticket">
+        <div className="grid repair-stack">
+          <section className="card repair-issue">
+            <h3>Repair details</h3>
+            <div className="kv">
+              <span className="k">Reported issue</span><span>{t.description || t.title}</span>
+              <span className="k">Root cause</span><span>{t.root_cause || <span className="tone-muted">Not yet identified</span>}</span>
+              {t.action_taken && <><span className="k">Action taken</span><span>{t.action_taken}</span></>}
+              {t.parts?.length > 0 && <><span className="k">Parts</span><span>{t.parts.join(' · ')}</span></>}
+              {t.cost != null && <><span className="k">Repair cost</span><span>{t.cost ? inr(t.cost) : 'Nil (covered)'}</span></>}
+            </div>
+            <details className="repair-fold">
+              <summary>Report &amp; equipment details</summary>
+              <div className="kv">
+                <span className="k">Breakdown</span><span>{t.title}</span>
+                <span className="k">Priority</span><span><Priority p={t.priority} /> <Impact i={t.impact} /></span>
+                <span className="k">Reported by</span><span>{t.reported_by} · {dateTimeIST(t.opened_at)}</span>
+              <span className="k">Reported via</span><span>{t.source} · {t.category}</span>
+              <span className="k">Equipment ID</span><span>{t.asset.asset_tag || t.asset_id}{t.asset.serial && <span className="card-sub"> · S/N {t.asset.serial}</span>}</span>
+              </div>
+            </details>
+            {t.evidence?.length > 0 && (
+              <details className="repair-fold">
+                <summary>Lift readings ({t.evidence.length})</summary>
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>{t.evidence.map((e: string, i: number) => <li key={i}>{e}</li>)}</ul>
+                {t.first_warning_at && (
+                  <div className="warned"><ISpark color="var(--purple)" />
+                    <span><b style={{ color: 'var(--purple)' }}>Early warning on {dateIST(t.first_warning_at)}</b> – {Math.round((t.opened_at - t.first_warning_at) / 86400)} days before the breakdown.</span></div>
+                )}
+              </details>
+            )}
+            <details className="repair-fold">
+              <summary>Documents ({t.proofs?.length ?? 0})</summary>
+            <div style={{ padding: '10px 16px 14px' }}>
+              {t.proofs?.length ? <ProofChips proofs={t.proofs} />
+                : <span className="tone-muted">{open ? 'The bill or photos are added when the repair is sent for approval.' : 'No documents attached.'}</span>}
+            </div>
+            </details>
+          </section>
+          <details className="card repair-log">
+            <summary>Activity &amp; updates ({ev.length})</summary>
             <ol className="tk-steps">
               {steps.map(([label, ts], i) => (
                 <li key={label} className={ts ? 'done' : i === steps.findIndex(([, x]) => !x) ? 'now' : ''}>
                   <b>{label}</b><span>{ts ? dateTimeIST(ts) : t.status === 'waiting_approval' && label === 'Approved' ? 'Waiting for approval' : '–'}</span>
                 </li>))}
             </ol>
-          </div>
-          {t.impact === 'down' && (
-            <div style={{ textAlign: 'right' }}>
-              <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)' }}>{open ? 'DOWNTIME CLOCK' : 'TOTAL DOWNTIME'}</div>
-              <div style={{ fontSize: 24, fontWeight: 800 }} className={open ? 'tone-bad' : ''}>{clock(since)}</div>
-              <div className="card-sub">{num(t.downtime_h, 1)} working h{t.downtime_cost ? ` · ${inr(t.downtime_cost)} bay time` : ''}</div>
-            </div>
-          )}
-        </div>
-        {t.status !== 'closed' && (
-          <div className="actions">
-            <select className="btn" value={assignee} onChange={(e) => setAssignee(e.target.value)} style={{ fontWeight: 500 }}>
-              <option value="">{t.sla.assignee ? `Re-assign (now: ${t.sla.assignee.name})` : 'Assign to…'}</option>
-              <optgroup label="In-house">{t.assignee_options.filter((o: Any) => o.type === 'in_house').map((o: Any) => <option key={o.id} value={o.id}>{o.name} – {o.detail}</option>)}</optgroup>
-              <optgroup label="Vendors">{t.assignee_options.filter((o: Any) => o.type === 'vendor').map((o: Any) => <option key={o.id} value={o.id}>{o.name}{o.recommended ? ' ★ AMC' : ''}</option>)}</optgroup>
-            </select>
-            <button className="btn" disabled={!assignee || busy} onClick={() => { act(`/api/v1/tickets/${t.id}/assign`, { assignee_id: assignee }); setAssignee('') }}>Assign</button>
-            <button className="btn" onClick={() => setContact(true)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IMsg size={14} /> Contact {t.vendor ? 'vendor' : 'assignee'}</button>
-            <span style={{ flex: 1 }} />
-            {['open', 'assigned'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress')}>Mark on site</button>}
-            {['assigned', 'in_progress'].includes(t.status) && <button className="btn" disabled={busy} onClick={() => setStatus('waiting_parts', { note: 'spares ordered' })}>Waiting for parts</button>}
-            {t.status === 'waiting_parts' && <button className="btn" disabled={busy} onClick={() => setStatus('in_progress', { note: 'parts received' })}>Parts received</button>}
-            {open && t.status !== 'waiting_approval' && <button className="btn btn-primary" disabled={busy} onClick={() => setResolve('resolved')}>Repair done: send for approval</button>}
-            {t.status === 'waiting_approval' && <a className="btn btn-primary" href="#/approvals">Waiting for approval: open Approvals</a>}
-          </div>
-        )}
-      </div>
-
-      <div className="grid row-ticket">
-        <div className="grid">
-          <div className="card">
-            <div className="card-head"><div className="card-title">Details</div></div>
-            <div className="kv">
-              {t.description && <><span className="k">Reported issue</span><span>{t.description}</span></>}
-              <span className="k">Root cause</span><span>{t.root_cause || <span className="tone-muted">Not yet identified</span>}</span>
-              {t.action_taken && <><span className="k">Action taken</span><span>{t.action_taken}</span></>}
-              {t.parts?.length > 0 && <><span className="k">Parts</span><span>{t.parts.join(' · ')}</span></>}
-              {t.cost != null && <><span className="k">Repair cost</span><span>{t.cost ? inr(t.cost) : 'Nil (covered)'}</span></>}
-            </div>
-            {t.evidence?.length > 0 && (
-              <div style={{ padding: '0 16px 14px' }}>
-                <div className="stat-lbl" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--faint)', letterSpacing: '0.05em' }}>LIFT MONITORING DATA</div>
-                <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.7 }}>{t.evidence.map((e: string, i: number) => <li key={i}>{e}</li>)}</ul>
-                {t.first_warning_at && (
-                  <div className="warned"><ISpark color="var(--purple)" />
-                    <span><b style={{ color: 'var(--purple)' }}>Early warning on {dateIST(t.first_warning_at)}</b> – {Math.round((t.opened_at - t.first_warning_at) / 86400)} days before the breakdown.</span></div>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="card">
-            <div className="card-head"><div><div className="card-title">Documents</div><div className="card-sub">Invoice, challan, maintenance report or photos of this repair (optional)</div></div></div>
-            <div style={{ padding: '10px 16px 14px' }}>
-              {t.proofs?.length ? <ProofChips proofs={t.proofs} />
-                : <span className="tone-muted">{open ? 'The bill or photos are added when the repair is sent for approval.' : 'No documents attached.'}</span>}
-            </div>
-          </div>
-          <div className="card">
-            <div className="card-head"><div><div className="card-title">Activity</div><div className="card-sub">Every action is time-stamped for SLA and audit</div></div></div>
             <div className="timeline">
               {t.events.map((e: Any) => (
                 <div className="tl-item" key={e.id}>
@@ -148,17 +163,26 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
                 <button className="btn" disabled={!comment || busy} onClick={() => { act(`/api/v1/tickets/${t.id}/comment`, { text: comment }); setComment('') }}>Post</button>
               </div>
             )}
-          </div>
+          </details>
         </div>
-
-        <div className="grid">
-          <div className="card">
-            <div className="card-head" style={{ paddingBottom: 10 }}><div><div className="card-title">SLA</div><div className="card-sub">{t.sla.assignee ? `${t.sla.assignee.name} · ${t.sla.assignee.type === 'vendor' ? 'vendor contract' : 'in-house target'}` : 'Not assigned'}</div></div></div>
+        <div className="grid repair-stack">
+          <section className="card repair-target">
+            <h3>Service targets</h3>
+            {t.impact === 'down' && <div className="repair-time">
+              <div><span>{open ? 'Downtime' : 'Total downtime'}</span><b>{num(t.downtime_h, 1)} working h</b></div>
+              <details><summary>Time &amp; cost</summary>
+                <div>Elapsed time · {clock(since)}</div>
+                {!!t.downtime_cost && <div>Bay time cost · {inr(t.downtime_cost)}</div>}
+              </details>
+            </div>}
+            {!t.sla.assignee && <div className="repair-time">No assignee yet</div>}
             <SlaRow label="Response" c={t.sla.response} hours={t.sla.response_sla_h} />
             <SlaRow label="Resolution" c={t.sla.resolution} hours={t.sla.resolution_sla_h} />
-          </div>
+          </section>
+          <details className="card repair-cover">
+            <summary>Assignment &amp; contract</summary>
           {t.vendor ? (
-            <div className="card vendor-card">
+            <div className="vendor-card">
               <div className="card-title">{t.vendor.name}</div>
               <div className="card-sub">{t.vendor.category} · {t.vendor.engagement}</div>
               <div className="kv" style={{ padding: 0, gridTemplateColumns: '100px 1fr' }}>
@@ -169,13 +193,11 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
               <button className="btn" onClick={() => setContact(true)}>Contact vendor</button>
             </div>
           ) : t.sla.assignee && (
-            <div className="card vendor-card">
+            <div className="vendor-card">
               <div className="card-title">{t.sla.assignee.name}</div>
               <div className="card-sub">{t.sla.assignee.detail} · in-house</div>
             </div>
           )}
-          <div className="card">
-            <div className="card-head"><div><div className="card-title">Contract cover</div></div></div>
             <div style={{ padding: '8px 16px 14px', fontSize: 12.5 }}>
               {c ? (
                 <>
@@ -190,12 +212,11 @@ export default function TicketDetail({ ticketId }: { ticketId: string }) {
                 </>
               ) : <span className="tone-warn">No AMC on this asset – vendor visits are chargeable.</span>}
             </div>
-          </div>
+          </details>
         </div>
       </div>
-
       {contact && <ContactVendor ticket={t} onClose={() => setContact(false)} onDone={() => { setContact(false); d.reload() }} />}
       {resolve && <RepairDoneModal ticket={t} onClose={() => setResolve(null)} onDone={() => { setResolve(null); d.reload() }} />}
-    </>
+    </div>
   )
 }

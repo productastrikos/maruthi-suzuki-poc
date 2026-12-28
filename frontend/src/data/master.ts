@@ -6,7 +6,7 @@ export interface Category {
   plan: { task: string; every: string }[]
 }
 
-export const GROUPS = ['Vehicle lifts', 'Workshop machinery']
+export const GROUPS = ['Vehicle lifts', 'Workshop equipment']
 
 const LIFT_PLAN = [
   { task: 'Pre-use check: arms, arm locks and safety latches', every: 'Daily' },
@@ -20,24 +20,24 @@ export const CATEGORIES: Category[] = [
   { id: 'lift-2p', name: 'Two-post lift', group: 'Vehicle lifts', iot: true, plan: LIFT_PLAN },
   { id: 'lift-4p', name: 'Four-post lift', group: 'Vehicle lifts', plan: LIFT_PLAN },
   { id: 'lift-sc', name: 'Scissor lift', group: 'Vehicle lifts', plan: LIFT_PLAN },
-  { id: 'comp', name: 'Air compressor', group: 'Workshop machinery', plan: [
+  { id: 'comp', name: 'Air compressor', group: 'Workshop equipment', plan: [
     { task: 'Drain receiver, check oil level', every: 'Daily' }, { task: 'Clean air filter', every: 'Weekly' },
     { task: 'Oil, oil filter and separator change', every: 'Quarterly' }, { task: 'Safety valve test', every: 'Yearly' }] },
-  { id: 'gas', name: 'Exhaust gas analyser (PUC)', group: 'Workshop machinery', plan: [
+  { id: 'gas', name: 'Exhaust gas analyser (PUC)', group: 'Workshop equipment', plan: [
     { task: 'Annual NABL calibration certificate', every: 'Yearly' }, { task: 'Check visit: leak test, HC residue and zero check', every: 'Half-yearly' }] },
-  { id: 'align', name: 'Wheel aligner', group: 'Workshop machinery', plan: [
+  { id: 'align', name: 'Wheel aligner', group: 'Workshop equipment', plan: [
     { task: 'Clean cameras and targets', every: 'Weekly' }, { task: 'Field calibration check', every: 'Quarterly' }] },
-  { id: 'balance', name: 'Wheel balancer', group: 'Workshop machinery', plan: [
+  { id: 'balance', name: 'Wheel balancer', group: 'Workshop equipment', plan: [
     { task: 'Self-calibration with test weight', every: 'Monthly' }, { task: 'Shaft and flange cleaning and lubrication', every: 'Half-yearly' }] },
-  { id: 'tyre', name: 'Tyre changer', group: 'Workshop machinery', plan: [
+  { id: 'tyre', name: 'Tyre changer', group: 'Workshop equipment', plan: [
     { task: 'Lubricate mount head and clamps', every: 'Weekly' }, { task: 'Pneumatic check', every: 'Quarterly' }] },
-  { id: 'n2', name: 'Nitrogen tyre inflator', group: 'Workshop machinery', plan: [
+  { id: 'n2', name: 'Nitrogen tyre inflator', group: 'Workshop equipment', plan: [
     { task: 'Membrane and filter check', every: 'Quarterly' }] },
-  { id: 'batt', name: 'Battery charger / tester', group: 'Workshop machinery', plan: [
+  { id: 'batt', name: 'Battery charger / tester', group: 'Workshop equipment', plan: [
     { task: 'Lead and clamp inspection', every: 'Monthly' }] },
-  { id: 'wrench', name: 'Power / impact wrench', group: 'Workshop machinery', plan: [
+  { id: 'wrench', name: 'Power / impact wrench', group: 'Workshop equipment', plan: [
     { task: 'Torque calibration', every: 'Half-yearly' }] },
-  { id: 'oil', name: 'Engine oil dispenser', group: 'Workshop machinery', plan: [
+  { id: 'oil', name: 'Engine oil dispenser', group: 'Workshop equipment', plan: [
     { task: 'Meter accuracy check', every: 'Quarterly' }] },
 ]
 export const CAT_BY_ID = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]))

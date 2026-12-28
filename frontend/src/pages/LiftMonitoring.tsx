@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { usePoll, type Any } from '../api'
+import { shortName } from '../workshopText'
 import { HealthRing, KpiCard, MoreBtn } from '../components'
 import { dateIST, dateTimeIST, inr, num } from '../format'
 import { IActivity, IAlert, ICheckCircle, IClock, IGauge, IInfo, ILift, IShield, IWifi, IWrench, IXCircle, IZap } from '../icons'
 
-// Two-post lift monitoring, as the SME specified it: six components (load & safety nuts, drive motors, lead screws &
+// Lift monitoring, as the SME specified it: six components (load & safety nuts, drive motors, lead screws &
 // bearings, carriage synchronisation, usage & duty cycle, safety latches), each with its sensor, metric, a 0-100 score and
 // the reasons behind it; the maintenance workflows the data drives (greasing by cycles or friction, belt / chain checks,
 // latch verification); edge rules and predictive alerts, as the SME specified.
@@ -51,10 +51,10 @@ function Component({ c }: { c: Any }) {
           <span className="iot-comp-name">{c.name}</span>
           <span className="card-sub iot-comp-line">{c.headline}</span>
         </span>
-        <span className="iot-score iot-points" style={{ color: TONE_COLOR[c.tone] }} title="Points this part takes off the lift's 100">{c.points ? `−${c.points}` : '0'}</span>
       </button>
-      <div className="iot-comp-verdict"><Verdict tone={c.tone} text={c.status} /><span className="iot-more">{open ? 'Hide' : 'Why?'}</span></div>
+      <div className="iot-comp-verdict"><Verdict tone={c.tone} text={c.status} /><button className="iot-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Details'}</button></div>
       {open && <>
+        {c.points > 0 && <div className="card-sub">Health score deduction · {c.points} points</div>}
         {c.rule && <div className="iot-rule">{c.rule}</div>}
         <ul className="iot-reasons">{c.reasons.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul>
         <div className="iot-metrics">{c.metrics.map((m: Any) => <Metric key={m.label} m={m} />)}</div>
@@ -146,32 +146,45 @@ function Workflows({ l, rules }: { l: Any; rules: Any }) {
 function LiftHealth({ l, data }: { l: Any; data: Any }) {
   const h = l.health
   const [more, setMore] = useState(false)
+  const checks: Any[] = l.components
+  const normal = checks.filter(c => c.tone === 'good')
+  const attention = checks.filter(c => c.tone !== 'good')
   return (
     <div className={`card iot-lift ${l.status === 'down' ? 'is-down' : ''}`}>
-      <div className="iot-lift-head">
-        <span className="mon-swatch" style={{ background: SERIES[l.id] || 'var(--faint)' }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="card-title">{l.name}</div>
-          <div className="card-sub">{l.make} · {l.model} · {l.location} · {l.status_label}{l.since ? ` since ${dateTimeIST(l.since)}` : ''}</div>
+      <div className="lift-overview">
+        <div className="focus-item">
+          <b>{shortName(l.name)}</b>
+          <small>{l.summary?.issue ? l.summary.issue[0].toUpperCase() + l.summary.issue.slice(1) : l.status_label}</small>
         </div>
-        <HealthRing value={h.score} tone={h.tone} />
-        <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
-          <span className="card-sub">Health score</span>
-          <Verdict tone={h.tone} text={h.status} big />
-          {h.formula && <span className="iot-formula" title="Every part starts Good. A part on Watch takes 10 points off, a part on Act now 30. The lift's status is its worst part.">{h.formula}</span>}
-        </div>
+        <Verdict tone={h.tone} text={h.status} />
+        {l.down ? <a className="btn btn-sm quiet-action" href={`#/ticket/${l.down.ticket.id}`}>Open ticket</a>
+          : l.summary?.href && <a className="btn btn-sm quiet-action" href={l.summary.href}>{l.summary.href.startsWith('#/planning') ? 'View plan' : 'View details'}</a>}
+        <MoreBtn open={more} onClick={() => setMore(!more)} label="Safety & maintenance" />
       </div>
-      {l.summary && (
-        <div className={`iot-lead iot-lead-${l.summary.tone}`}>
-          <b>{l.summary.issue[0].toUpperCase() + l.summary.issue.slice(1)}</b>
-          {l.summary.action && (l.summary.href ? <a href={l.summary.href}>{l.summary.action} →</a> : <span>{l.summary.action}</span>)}
-        </div>)}
-      <div className="iot-comps">{l.components.map((c: Any) => <Component key={c.key} c={c} />)}</div>
-      <div className="lift-more-bar"><MoreBtn open={more} onClick={() => setMore(!more)} label="Workflows, edge rules and alerts" /></div>
       {more && <>
-      <div className="mon-group-lbl">Actionable maintenance workflows</div>
+      <div className="lift-brief">
+        <HealthRing value={h.score} tone={h.tone} />
+        <div className="focus-item">
+          <b>{l.location}</b>
+          <small>{l.status_label}{l.since ? ` since ${dateTimeIST(l.since)}` : ''}</small>
+        </div>
+        <details className="lift-model"><summary>Equipment details</summary>{l.make} · {l.model}</details>
+      </div>
+      {l.down ? <DownExplained l={l} /> : l.summary?.action && <div className="lift-next">{l.summary.action}</div>}
+      <div className="lift-checks">
+        {attention.map(c => <Component key={c.key} c={c} />)}
+        {normal.length > 0 && <details className="lift-fold">
+          <summary>Normal readings ({normal.length})</summary>
+          {normal.map(c => <Component key={c.key} c={c} />)}
+        </details>}
+      </div>
+      <details className="lift-fold">
+        <summary>Maintenance checks</summary>
       <Workflows l={l} rules={data.cloud_rules} />
-      <div className="iot-foot">
+      </details>
+      <details className="lift-fold">
+        <summary>Safety events ({l.edge_events.length}) &amp; active alerts ({l.alerts.length})</summary>
+        <div className="iot-foot">
         <div>
           <div className="mon-group-lbl" style={{ padding: '0 0 6px' }}>Edge rules (buzzer / relay cut-off)</div>
           {l.edge_events.length ? (
@@ -190,6 +203,7 @@ function LiftHealth({ l, data }: { l: Any; data: Any }) {
           ) : <div className="card-sub">No active alerts</div>}
         </div>
       </div>
+      </details>
       </>}
     </div>
   )
@@ -197,20 +211,13 @@ function LiftHealth({ l, data }: { l: Any; data: Any }) {
 
 function DownExplained({ l }: { l: Any }) {
   const d = l.down
-  const [more, setMore] = useState(false)
   return (
-    <div className="card" style={{ marginBottom: 14 }}>
-      <div className="card-head">
-        <div>
-          <div className="card-title">Why {l.id} is shown as down</div>
-          <div className="card-sub">Newest first · {d.ticket.id} with {d.ticket.assignee ?? 'the workshop'}</div>
-        </div>
-        <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
-          <MoreBtn open={more} onClick={() => setMore(!more)} label={`What we checked (${Math.min(d.evidence.length, 5)})`} />
-          <a className="btn btn-sm" style={{ whiteSpace: 'nowrap' }} href={`#/ticket/${d.ticket.id}`}>Open ticket</a>
-        </div>
-      </div>
-      {more && <div className="table-wrap">
+    <details className="lift-fold incident-fold">
+      <summary>
+        <span>Incident evidence ({Math.min(d.evidence.length, 5)})</span>
+        <span>{d.ticket.id} · {d.ticket.assignee ?? 'Workshop team'}</span>
+      </summary>
+      <div className="table-wrap">
         <table className="t">
           <thead><tr><th style={{ width: 28 }}></th><th>What we checked</th><th>Data</th><th>Source</th><th>When</th></tr></thead>
           <tbody>
@@ -225,89 +232,59 @@ function DownExplained({ l }: { l: Any }) {
             ))}
           </tbody>
         </table>
-      </div>}
-    </div>
+      </div>
+    </details>
   )
 }
 
 // ------------------------------------------------------------------ trends
-function TrendChart({ title, sub, data, lines, refs, unit, domain }: {
-  title: string; sub: string; data: Any[]; lines: [string, string, string][]; refs?: [number, string, string][]; unit: string; domain?: [number | string, number | string]
-}) {
-  return (
-    <div className="card">
-      <div className="card-head"><div><div className="card-title">{title}</div><div className="card-sub">{sub}</div></div></div>
-      <div style={{ height: 210, padding: '6px 14px 8px 0' }}>
-        <ResponsiveContainer>
-          <LineChart data={data}>
-            <CartesianGrid stroke="#eef1f5" vertical={false} />
-            <XAxis dataKey="day" tick={{ fontSize: 10.5, fill: '#8a93a3' }} tickLine={false} axisLine={{ stroke: '#dfe3ea' }} minTickGap={24} />
-            <YAxis tick={{ fontSize: 10.5, fill: '#8a93a3' }} tickLine={false} axisLine={false} width={40} domain={domain ?? ['auto', 'auto']} />
-            <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v: number, n: string) => [`${num(v, 2)} ${unit}`, n]} />
-            {(refs ?? []).map(([y, label, color]) => (
-              <ReferenceLine key={label} y={y} stroke={color} strokeDasharray="4 4" label={{ value: label, position: 'insideTopRight', fontSize: 10.5, fill: color }} />))}
-            {lines.length > 1 && <Legend iconType="circle" wrapperStyle={{ fontSize: 11.5 }} />}
-            {lines.map(([key, name, color]) => <Line key={key} dataKey={key} name={name} stroke={color} strokeWidth={2} dot={false} connectNulls />)}
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
-  )
-}
-
 function Trends({ ids, data }: { ids: string[]; data: Any }) {
   const [lid, setLid] = useState(ids[0])
   const [days, setDays] = useState(60)
   const t = usePoll<Any>(`/api/v1/monitoring/lifts/${lid}/trends?days=${days}`, 60000)
   const R = data.cloud_rules
   const E = data.edge_rules
-  const c = SERIES[lid] || '#257de0'
+  const rows: Any[] = t.data?.days ?? []
+  const gapRule = `Replace at ${R.nut_gap_replace_mm} mm · Stop at ${R.nut_gap_stop_mm} mm`
+  const metrics: [string, string, string, string][] = [
+    ['current_pct', 'Motor current vs baseline', '%', `Warning at +${R.current_creep_warn_pct}% · High at +${R.current_creep_alert_pct}%`],
+    ['hf_x', 'Screw vibration vs baseline', '×', `Check friction at ${R.lube_friction_hf_x}×`],
+    ['gap_l', 'Left nut gap', ' mm', gapRule],
+    ['gap_r', 'Right nut gap', ' mm', gapRule],
+    ['sync_mm', 'Height difference¹', ' mm', `Buzzer at ${E.sync_buzzer_mm} mm · Stop at ${E.sync_stop_mm} mm`],
+    ['temp_c', 'Peak motor temperature', ' °C', `Warning at ${R.motor_temp_warn_c} °C`],
+    ['loaded_h', 'Lifting time', ' h', '—'],
+    ['unloaded_h', 'Lowering time', ' h', '—'],
+  ]
+  const reading = (r: Any, key: string, unit: string) => r?.[key] == null ? '—' :
+    <>{r[key]}{unit}<div className="card-sub">{r.day}</div></>
   return (
-    <>
-      <div className="iot-trend-bar">
-        <div className="tabs">{ids.map((id) => <button key={id} className={`tab ${lid === id ? 'active' : ''}`} onClick={() => setLid(id)}>{id}</button>)}</div>
-        <div className="tabs">{[30, 60, 180].map((d) => <button key={d} className={`tab ${days === d ? 'active' : ''}`} onClick={() => setDays(d)}>{d} days</button>)}</div>
-        {t.data?.greased_at && <span className="card-sub">Last greasing {dateIST(t.data.greased_at)}</span>}
+    <div className="card trend-summary">
+      <div className="card-head">
+        <div className="tabs">{ids.map(id => <button key={id} className={`tab ${lid === id ? 'active' : ''}`} onClick={() => setLid(id)}>{id}</button>)}</div>
+        <div className="tabs">{[30, 60, 180].map(d => <button key={d} className={`tab ${days === d ? 'active' : ''}`} onClick={() => setDays(d)}>{d} days</button>)}</div>
+        {t.data?.greased_at && <span className="card-sub">Last greased {dateIST(t.data.greased_at)}</span>}
       </div>
-      {!t.data ? <div className="loading">Loading trends…</div> : (
-        <div className="grid iot-trends">
-          <TrendChart title="Motor current on a standard lift" sub="Daily median raise current against the lift's well-greased baseline (%)" unit="%"
-            data={t.data.days} lines={[['current_pct', 'Current vs baseline', c]]}
-            refs={[[R.current_creep_warn_pct, `warn +${R.current_creep_warn_pct}%`, '#d97706'], [R.current_creep_alert_pct, `serious +${R.current_creep_alert_pct}%`, '#dc2626']]} />
-          <TrendChart title="Lead-screw friction vibration" sub="High-frequency band 2-10 kHz, times the baseline" unit="x"
-            data={t.data.days} lines={[['hf_x', 'HF vibration', c]]} refs={[[R.lube_friction_hf_x, `friction ${R.lube_friction_hf_x}x`, '#d97706']]} domain={[0.5, 'auto']} />
-          <TrendChart title="Load-nut / safety-nut gap" sub="Daily median gap per column (mm)" unit="mm"
-            data={t.data.days} lines={[['gap_l', 'Left', c], ['gap_r', 'Right', '#7c3aed']]}
-            refs={[[R.nut_gap_replace_mm, `replace ${R.nut_gap_replace_mm} mm`, '#d97706'], [R.nut_gap_stop_mm, `stop ${R.nut_gap_stop_mm} mm`, '#dc2626']]} domain={[0, 4.5]} />
-          <TrendChart title="Carriage synchronisation" sub="Largest left / right differential while lifting (95th percentile per day, mm)" unit="mm"
-            data={t.data.days} lines={[['sync_mm', 'L-R differential', c]]}
-            refs={[[E.sync_buzzer_mm, `buzzer ${E.sync_buzzer_mm} mm`, '#d97706'], [E.sync_stop_mm, `stop using ${E.sync_stop_mm} mm`, '#dc2626']]} domain={[0, 'auto']} />
-          <TrendChart title="Motor casing temperature" sub="Hottest reading per day (°C)" unit="°C"
-            data={t.data.days} lines={[['temp_c', 'Max casing temp', c]]}
-            refs={[[R.motor_temp_warn_c, `warn ${R.motor_temp_warn_c} °C`, '#d97706']]} domain={[25, 'auto']} />
-          <div className="card">
-            <div className="card-head"><div><div className="card-title">Usage &amp; duty cycle</div><div className="card-sub">Motor runtime per day: loaded (lifting a vehicle) and unloaded (lowering) · hours</div></div></div>
-            <div style={{ height: 210, padding: '6px 14px 8px 0' }}>
-              <ResponsiveContainer>
-                <BarChart data={t.data.days}>
-                  <CartesianGrid stroke="#eef1f5" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fontSize: 10.5, fill: '#8a93a3' }} tickLine={false} axisLine={{ stroke: '#dfe3ea' }} minTickGap={24} />
-                  <YAxis tick={{ fontSize: 10.5, fill: '#8a93a3' }} tickLine={false} axisLine={false} width={40} />
-                  <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v: number, n: string) => [`${num(v, 2)} h`, n]} />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 11.5 }} />
-                  <Bar dataKey="loaded_h" name="Loaded" stackId="u" fill={c} />
-                  <Bar dataKey="unloaded_h" name="Unloaded" stackId="u" fill="#94a3b8" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+      {!t.data ? <div className="loading">Loading readings…</div> : !rows.length ? <div className="empty">No readings in this period.</div> : <>
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Measurement</th><th>First reading</th><th>Latest reading</th><th>Limits</th></tr></thead>
+          <tbody>{metrics.map(([key, label, unit, limit]) => {
+            const values = rows.filter(row => row[key] != null)
+            return <tr key={key}><td>{label}</td><td>{reading(values[0], key, unit)}</td>
+              <td>{reading(values[values.length - 1], key, unit)}</td><td>{limit}</td></tr>
+          })}</tbody>
+        </table></div>
+        <div className="trend-footnote">¹ On each day, 95% of readings were at or below this height difference.</div>
+        <details><summary>Daily readings</summary><div className="table-wrap"><table className="t">
+          <thead><tr><th>Date</th>{metrics.map(([key, label, unit]) => <th key={key}>{label} ({unit.trim()})</th>)}</tr></thead>
+          <tbody>{rows.slice().reverse().map(row => <tr key={row.day}><td>{row.day}</td>
+            {metrics.map(([key]) => <td key={key}>{row[key] ?? '—'}</td>)}</tr>)}</tbody>
+        </table></div></details>
+      </>}
+    </div>
   )
 }
 
-// ------------------------------------------------------------------ sensors & architecture
 function LiveReadings({ l, edge }: { l: Any; edge: Any }) {
   return (
     <div className="card iot-livecard">
@@ -389,7 +366,7 @@ export default function LiftMonitoring() {
   const d = m.data
   const k = d.kpis
   const lifts: Any[] = d.lifts
-  const down = lifts.filter((l) => l.down)
+
   const lowest = lifts.reduce((a, l) => (!a || l.health.score < a.health.score ? l : a), null as Any)
   const orders = lifts.filter((l) => l.lube.trigger).length
   const alerts = lifts.reduce((n, l) => n + l.alerts.length, 0)
@@ -397,11 +374,11 @@ export default function LiftMonitoring() {
     <>
       <div className="page-head">
         <div>
-          <h2>Two-post lift monitoring</h2>
-          <div className="sub">{lifts.map((l) => l.id).join(' and ')} · each part is Good, Watch or Act now. Health score = 100, minus 10 for each part on Watch and 30 for each part on Act now. Click a part for its rule.</div>
+          <h2>Lift monitoring</h2>
+          <div className="sub"><details className="score-help"><summary>How scores work</summary>Each lift starts at 100. Subtract 10 points for each part on Watch and 30 for each part on Act now.</details></div>
         </div>
         <div className="tabs" role="tablist">
-          {([['health', 'Lift health'], ['trends', 'Trends'], ['sensors', 'Sensors & architecture']] as [Tab, string][]).map(([t, label]) => (
+          {([['health', 'Lift health'], ['trends', 'Trends'], ['sensors', 'Sensors']] as [Tab, string][]).map(([t, label]) => (
             <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>{label}</button>))}
         </div>
       </div>
@@ -422,8 +399,8 @@ export default function LiftMonitoring() {
       </div>
 
       {tab === 'health' && <>
-        {down.map((l) => <DownExplained key={l.id} l={l} />)}
-        <div className="iot-lifts">{lifts.map((l) => <LiftHealth key={l.id} l={l} data={d} />)}</div>
+
+        <div className="iot-lifts">{[...lifts].sort((a,b) => Number(!!b.down) - Number(!!a.down)).map((l) => <LiftHealth key={l.id} l={l} data={d} />)}</div>
       </>}
       {tab === 'trends' && <Trends ids={lifts.map((l) => l.id)} data={d} />}
       {tab === 'sensors' && <Sensors data={d} />}

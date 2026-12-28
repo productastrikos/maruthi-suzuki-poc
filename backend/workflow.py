@@ -188,7 +188,7 @@ class Workflow:
         else:
             asset_id = body.get("asset_id")
             if not asset_info(asset_id or ""):
-                raise ValueError("unknown machine")
+                raise ValueError("unknown equipment")
         cost = float(body.get("cost") or 0)
         if not 0 <= cost <= 10_000_000:
             raise ValueError("cost must be between 0 and 1,00,00,000")
@@ -343,7 +343,7 @@ class Workflow:
                 a["title"] = t_.replace(": overdue by", ": late by") if late else t_
                 a["owner"] = owner
                 a["escalates_to"] = wm if late else sup
-                a["trigger"] = (f"{s['late_escalate_days']} days late" if late else "not marked 'OK, I will do it' by the due date")
+                a["trigger"] = (f"{s['late_escalate_days']} days late" if late else "not acknowledged by the due date")
                 a["escalated"] = late and -i["days_left"] >= s["late_escalate_days"]
                 pw = pend_plan.get(pid)
             elif i["type"] == "breakdown":
@@ -361,7 +361,7 @@ class Workflow:
                 a["kind"] = "calibration_expired" if (lapsed and cal) else "renewal"
                 a["owner"] = sup
                 a["escalates_to"] = wm
-                a["trigger"] = "immediately; machine is 'Stop using'" if (lapsed and cal) else "30-day point passed, not renewed"
+                a["trigger"] = "immediately when equipment status is 'Stop using'" if (lapsed and cal) else "30-day point passed, not renewed"
                 a["escalated"] = lapsed or (i["days_left"] or 99) <= 30
                 pw = None
             else:
@@ -551,7 +551,7 @@ class Workflow:
         now = now or time.time()
         items = self.planner._equipment_items(now, only=[asset_id], include_retired=True)
         if not items:
-            raise ValueError("unknown machine")
+            raise ValueError("unknown equipment")
         m = items[0]
         e = LIFT_BY_ID.get(asset_id) or EQUIPMENT_BY_ID.get(asset_id) or {}
         bay = self.masters.bay(e.get("bay_id")) if e.get("bay_id") else None
@@ -648,7 +648,7 @@ class Workflow:
                 continue
             if e["id"].upper() == cand.upper() or str(e.get("asset_tag", "")).upper() == c.upper() or str(e.get("serial", "")).upper() == c.upper():
                 return {"id": e["id"], "name": (asset_info(e["id"]) or {}).get("name", e["id"])}
-        raise ValueError("No machine found for this sticker")
+        raise ValueError("No equipment found for this sticker")
 
     # ------------------------------------------------------------ budget (financial year, April to March)
     def budget(self, now=None):

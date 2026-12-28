@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
+import { shortName, shortTask, elapsed, dueLabel } from '../workshopText'
 import { StatusChip } from '../status'
 import { usePoll, type Any } from '../api'
 import { DetailRow, KpiCard, MoreBtn, useOpenRow } from '../components'
@@ -41,40 +42,41 @@ export default function ServiceRecords() {
     && text(`${r.asset.name} ${r.summary} ${r.by} ${r.ticket_id || ''}`))
   const shownDocs = allDocs.filter((d) => (!docKind || d.kind === docKind) && text(`${d.asset.name} ${d.filename} ${d.ref_no || ''} ${d.note || ''} ${d.uploaded_by || ''}`))
   const s = sum.data?.completion
-  const breakdowns: Any[] = awaiting.data?.breakdowns ?? []
-  const planned: Any[] = awaiting.data?.planned ?? []
+  const breakdowns: Any[] = (awaiting.data?.breakdowns ?? []).filter((t: Any) => t.status !== 'waiting_approval')
+  const submitted = new Set(wItems.map(w => w.plan_id).filter(Boolean))
+  const planned: Any[] = (awaiting.data?.planned ?? []).filter((p: Any) => !submitted.has(p.id))
+  const openCount = breakdowns.length + planned.length
   const nDocs = (k: string[]) => allDocs.filter((d) => k.includes(d.kind)).length
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h2>Maintenance Completion</h2>
-          <div className="sub">Every job from open to closed: what still has to be done, what waits for a second person's approval, and what was finished.</div>
+          <h2>Service records</h2>
         </div>
       </div>
 
-      {s && (
+      {s && (<details className="alert-summary"><summary>Service summary</summary>
         <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          <KpiCard icon={<ITicket />} title="Open work" value={s.breakdowns + s.planned}
-            subs={[{ lbl: 'Not working', val: s.breakdowns }, { lbl: 'Due / late', val: s.planned }]}
-            status={s.breakdowns + s.planned ? { text: 'OPEN WORK', tone: 'warn' } : { text: 'ALL CLOSED', tone: 'good' }} />
+          <KpiCard icon={<ITicket />} title="Open work" value={openCount}
+            subs={[{ lbl: 'Repairs', val: breakdowns.length }, { lbl: 'Maintenance', val: planned.length }]}
+            status={openCount ? { text: 'OPEN WORK', tone: 'warn' } : { text: 'ALL CLOSED', tone: 'good' }} />
           <KpiCard icon={<IWrench />} title="Completed · 30 days" value={s.completed_30d} subs={[{ lbl: 'Records', val: recs.length }, { lbl: 'Next due', val: 'auto-updated' }]}
             status={{ text: 'UPDATED ON SAVE', tone: 'muted' }} />
-          <KpiCard icon={<IRupee />} title="Who did the work · 30 days" value={<>{s.in_house_30d}<small> in-house</small></>}
+          <KpiCard icon={<IRupee />} title="Team jobs · 30 days" value={<>{s.in_house_30d}<small> in-house</small></>}
             subs={[{ lbl: 'Vendors', val: `${s.outside_30d} jobs` }, { lbl: 'Vendor spend', val: inrShort(s.outside_cost_30d) }]}
             status={{ text: wItems.length ? `${wItems.length} WAITING FOR APPROVAL` : 'APPROVED WORK', tone: wItems.length ? 'warn' : 'muted' }} />
-          <KpiCard icon={<IFile />} title="Documents on File" value={allDocs.length}
+          <KpiCard icon={<IFile />} title="Documents" value={allDocs.length}
             subs={[{ lbl: 'Challans / POs', val: nDocs(['challan', 'po']) }, { lbl: 'Invoices', val: nDocs(['invoice']) }]}
             status={{ text: 'DASHBOARD + SHOP FLOOR', tone: 'muted' }} />
-        </div>
+        </div></details>
       )}
 
       <div className="card">
         <div className="card-head">
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'board'} className={`tab ${tab === 'board' ? 'active' : ''}`} onClick={() => setTab('board')}>Work board</button>
-            <button role="tab" aria-selected={tab === 'awaiting'} className={`tab ${tab === 'awaiting' ? 'active' : ''}`} onClick={() => setTab('awaiting')}>Open work ({breakdowns.filter((t) => t.status !== 'waiting_approval').length + planned.length})</button>
+            <button role="tab" aria-selected={tab === 'awaiting'} className={`tab ${tab === 'awaiting' ? 'active' : ''}`} onClick={() => setTab('awaiting')}>Open work ({openCount})</button>
             <button role="tab" aria-selected={tab === 'approval'} className={`tab ${tab === 'approval' ? 'active' : ''}`} onClick={() => setTab('approval')}>Waiting for approval ({wItems.length})</button>
             <button role="tab" aria-selected={tab === 'done'} className={`tab ${tab === 'done' ? 'active' : ''}`} onClick={() => setTab('done')}>Completed ({recs.length})</button>
             
@@ -98,64 +100,57 @@ export default function ServiceRecords() {
         </div>
 
         {tab === 'board' && (() => {
-          const todo: Any[] = [...breakdowns.filter((t) => t.status !== 'waiting_approval').map((t) => ({ kind: 'repair', t })), ...planned.map((p) => ({ kind: 'plan', p }))]
+          const todo: Any[] = [...breakdowns.map((t) => ({ kind: 'repair', t })), ...planned.map((p) => ({ kind: 'plan', p }))]
           const since = Date.now() / 1000 - 30 * 86400
           const done = recs.filter((r) => r.ts >= since)
           return (
             <div className="kb kb-3">
               <div className="kb-col kb-red">
-                <div className="kb-head"><div><b>To do</b><span>Machines not working, and maintenance late or due soon</span></div><em>{todo.length}</em></div>
+                <div className="kb-head"><b>Open jobs</b><em>{todo.length}</em></div>
                 <div className="kb-cards">
-                  {todo.map((x) => x.kind === 'repair' ? (
-                    <div key={x.t.id} className="kb-card wo-repair">
-                      <div className="wo-type"><span className="badge b-red">REPAIR</span><Priority p={x.t.priority} /><Impact i={x.t.impact} /></div>
-                      <div className="kb-task big">{x.t.title}</div>
-                      <div className="kb-machine sm">{x.t.asset.name}<span className="card-sub"> · {x.t.asset.location}</span></div>
-                      <div className="kb-foot"><span>Open for <b>{duration(x.t.age_s)}</b></span><span>{x.t.sla.assignee ? x.t.sla.assignee.name : <span className="badge b-red">UNASSIGNED</span>}</span></div>
-                      <div className="kb-btns">{can(me, 'work.do') && <button className="btn btn-primary" onClick={() => setResolving(x.t)}>Repair done</button>}
-                        <a className="btn" href={`#/ticket/${x.t.id}`}>Ticket</a></div>
-                    </div>) : (
-                    <div key={x.p.id} className="kb-card">
-                      <div className="wo-type"><span className="badge b-blue">PLANNED</span><DueBadge state={x.p.state} days={x.p.days_left} /></div>
-                      <div className="kb-task big">{x.p.task}</div>
-                      <div className="kb-machine sm">{x.p.asset.name}<span className="card-sub"> · {x.p.asset.location}</span></div>
-                      <div className="kb-foot"><span>Due <b>{dateYIST(x.p.due)}</b></span><span>{x.p.vendor ?? 'In-house'}</span></div>
-                      {can(me, 'work.do') && <div className="kb-btns"><button className="btn btn-primary" onClick={() => setCompleting(x.p)}>Work done</button></div>}
+                  {todo.slice(0,3).map(({t,p}) => (
+                    <div className="kb-card" key={t?.id ?? p.id}>
+                      <div className="kb-machine">{shortName((t ?? p).asset.name)}</div>
+                      <div className="kb-task">{shortTask(t ? t.title : p.task)}</div>
+                      <div className="kb-foot">
+                        {t ? <a href={`#/ticket/${t.id}`}>{t.impact === 'down' ? 'Out of service' : 'View ticket'} →</a> : <span>{dueLabel(p.days_left)}</span>}
+                        {can(me,'work.do') && <button className="btn btn-sm quiet-action" onClick={() => t ? setResolving(t) : setCompleting(p)}>{t ? 'Log repair' : 'Log service'}</button>}
+                      </div>
                     </div>))}
-                  {!todo.length && <div className="kb-empty">Nothing open</div>}
+                  {todo.length > 3 && <button className="kb-more" onClick={() => setTab('awaiting')}>View all open jobs</button>}
+                  {!todo.length && <div className="kb-empty">No open jobs</div>}
                 </div>
               </div>
               <div className="kb-col kb-amber">
-                <div className="kb-head"><div><b>Waiting for approval</b><span>Done, a second person checks the proof</span></div><em>{wItems.length}</em></div>
+                <div className="kb-head"><b>Pending approval</b><em>{wItems.length}</em></div>
                 <div className="kb-cards">
-                  {wItems.map((w) => (
+                  {wItems.slice(0,3).map(w => (
                     <div key={w.id} className="kb-card">
-                      <div className="wo-type"><span className={`badge ${w.ticket_id ? 'b-red' : 'b-blue'}`}>{w.ticket_id ? 'REPAIR' : 'PLANNED'}</span>
-                        <StatusChip kind={w.late ? 'late' : 'waiting'} text={`Waiting ${w.waiting_h} h`} /></div>
-                      <div className="kb-task big">{w.task ?? w.problem}</div>
-                      <div className="kb-machine sm">{w.asset.name}</div>
-                      <div className="kb-foot"><span>By <b>{w.done_by}</b></span><span>{w.cost ? inr(w.cost) : 'No cost'}</span></div>
-                      <div className="kb-foot"><span className="card-sub">Approver: {w.approver}</span><span>{w.evidence.map((e: string, i: number) => <span key={i} className="chip">{e === 'photo' ? 'Photo' : e === 'invoice' ? 'Bill' : e}</span>)}</span></div>
-                      {can(me, 'work.approve') && <div className="kb-btns"><a className="btn btn-primary" href={`#/approvals?id=${w.id}`}>Review</a></div>}
+                      <div className="kb-machine">{shortName(w.asset.name)}</div>
+                      <div className="kb-task">{shortTask(w.task ?? w.problem)}</div>
+                      <div className="kb-foot">Pending {elapsed(w.waiting_h)}
+                        {can(me,'work.approve') && <a className="btn btn-sm quiet-action" href={`#/approvals?id=${w.id}`}>Review</a>}
+                      </div>
                     </div>))}
-                  {!wItems.length && <div className="kb-empty">Nothing waiting</div>}
+                  {wItems.length > 3 && <button className="kb-more" onClick={() => setTab('approval')}>View all pending</button>}
+                  {!wItems.length && <div className="kb-empty">No pending approvals</div>}
                 </div>
               </div>
               <div className="kb-col kb-green">
-                <div className="kb-head"><div><b>Done · last 30 days</b><span>Approved and closed; the next due date moved on</span></div><em>{done.length}</em></div>
+                <div className="kb-head"><b>Completed · 30 days</b><em>{done.length}</em></div>
                 <div className="kb-cards">
-                  {done.slice(0, 15).map((r) => (
-                    <div key={r.id} className="kb-card done">
-                      <div className="wo-type"><span className={`badge ${KIND_TONE[r.kind] || 'b-slate'}`}>{r.kind.toUpperCase()}</span><span className="card-sub">{dateYIST(r.ts)}</span></div>
-                      <div className="kb-task">{r.summary}</div>
-                      <div className="kb-machine sm">{r.asset.name}</div>
-                      <div className="kb-foot"><span>{r.by}</span><span>{r.cost ? inr(r.cost) : '—'}{r.proofs.length ? ` · ${r.proofs.length} doc${r.proofs.length > 1 ? 's' : ''}` : ''}</span></div>
+                  {done.slice(0,3).map(r => (
+                    <div key={r.id} className="kb-card">
+                      <div className="kb-machine">{shortName(r.asset.name)}</div>
+                      <div className="kb-task" title={r.summary}>{shortTask(r.summary)}</div>
+                      <div className="kb-foot">{dateYIST(r.ts)}</div>
                     </div>))}
-                  {done.length > 15 && <button className="btn btn-sm" onClick={() => setTab('done')}>See all {done.length} in Completed</button>}
-                  {!done.length && <div className="kb-empty">Nothing closed in 30 days</div>}
+                  {done.length > 3 && <button className="kb-more" onClick={() => setTab('done')}>View all completed</button>}
+                  {!done.length && <div className="kb-empty">No recent completions</div>}
                 </div>
               </div>
-            </div>)
+            </div>
+          )
         })()}
 
         {tab === 'awaiting' && (
@@ -163,7 +158,7 @@ export default function ServiceRecords() {
             <div className="group-lbl" style={{ padding: '10px 16px 0' }}>Breakdown repairs</div>
             <div className="table-wrap">
               <table className="t">
-                <thead><tr><th>Machine</th><th>Problem</th><th>Status</th><th className="num">Open for</th><th></th></tr></thead>
+                <thead><tr><th>Equipment</th><th>Problem</th><th>Status</th><th className="num">Open for</th><th></th></tr></thead>
                 <tbody>
                   {breakdowns.map((t) => (
                     <Fragment key={t.id}>
@@ -172,8 +167,7 @@ export default function ServiceRecords() {
                       <td>{t.title}<div className="card-sub"><Impact i={t.impact} /></div></td>
                       <td><TicketStatus s={t.status} /></td>
                       <td className="num">{duration(t.age_s)}</td>
-                      <td><div className="row-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>{t.status === 'waiting_approval' ? <button className="btn btn-sm" onClick={() => setTab('approval')}>Waiting for approval</button>
-                        : can(me, 'work.do') && <button className="btn btn-sm btn-primary" onClick={() => setResolving(t)}>Send for approval</button>}
+                      <td><div className="row-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>{can(me, 'work.do') && <button className="btn btn-sm btn-primary" onClick={() => setResolving(t)}>Send for approval</button>}
                         <MoreBtn open={openRow === t.id} onClick={() => toggleRow(t.id)} /></div></td>
                     </tr>
                     {openRow === t.id && (
@@ -210,13 +204,13 @@ export default function ServiceRecords() {
         {tab === 'approval' && (
           <div className="table-wrap" style={{ padding: '4px 0 10px' }}>
             <table className="t">
-              <thead><tr><th>Machine</th><th>Work</th><th>Waiting</th><th></th></tr></thead>
+              <thead><tr><th>Equipment</th><th>Work</th><th>Waiting</th><th></th></tr></thead>
               <tbody>{wItems.map((w) => (
                 <Fragment key={w.id}>
                 <tr className="row-click" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) toggleRow(w.id) }}>
                   <td><b>{w.asset.name}</b><div className="card-sub">{w.ticket_id ? 'Repair' : 'Planned maintenance'}</div></td>
                   <td style={{ maxWidth: 420 }}>{w.task ?? w.problem}</td>
-                  <td><StatusChip kind={w.late ? 'late' : 'waiting'} text={`${w.waiting_h} h`} /></td>
+                  <td><StatusChip kind={w.late ? 'late' : 'waiting'} text={elapsed(w.waiting_h)} /></td>
                   <td><div className="row-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                     {can(me, 'work.approve') && <a className="btn btn-sm btn-primary" href={`#/approvals?id=${w.id}`}>Open</a>}
                     <MoreBtn open={openRow === w.id} onClick={() => toggleRow(w.id)} /></div></td>
@@ -238,7 +232,7 @@ export default function ServiceRecords() {
         {tab === 'done' && (
           <div className="table-wrap" style={{ marginTop: 10 }}>
             <table className="t">
-              <thead><tr><th>Date</th><th>Machine</th><th>Work</th><th className="num">Cost</th><th></th></tr></thead>
+              <thead><tr><th>Date</th><th>Equipment</th><th>Work</th><th className="num">Cost</th><th></th></tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <Fragment key={r.id}>

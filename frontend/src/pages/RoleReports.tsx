@@ -23,9 +23,9 @@ export const PACK_TEXT: Record<string, { title: string; sub: string; pdf: string
     pdfNote: 'Headline numbers, regions, outlets to watch, risks and benefits on two pages', xlsxNote: 'The same figures by region and outlet, ready to slice',
   },
   network: {
-    title: 'Network compliance', sub: 'How the outlets match MSIL\'s master lists: mandatory machines missing, AMC / calibration cover and gaps in the master data.',
+    title: 'Network compliance', sub: 'How the outlets match MSIL\'s master lists: mandatory equipment missing, AMC / calibration cover and gaps in the master data.',
     pdf: 'Compliance report', xlsx: 'Compliance workbook',
-    pdfNote: 'Compliance summary, every missing mandatory machine and the format view', xlsxNote: 'Missing machines, formats, low AMC cover and all outlets',
+    pdfNote: 'Compliance summary, every missing mandatory equipment and the format view', xlsxNote: 'Missing equipment, formats, low AMC cover and all outlets',
   },
   regional: {
     title: 'Region scorecard', sub: 'Your region\'s dealers ranked on maintenance, and the outlets to follow up with this week and why.',
@@ -67,8 +67,8 @@ function Bar({ v, target = 90 }: { v: number; target?: number }) {
 function GroupTable({ rows, label, extra }: { rows: Any[]; label: string; extra?: [string, (r: Any) => React.ReactNode][] }) {
   return (
     <div className="table-wrap"><table className="t rr-t">
-      <thead><tr><th>{label}</th><th className="num">Outlets</th><th className="num">Machines</th><th style={{ width: 220 }}>On-time maintenance</th>
-        <th className="num">Change</th><th className="num">Below target</th><th className="num">Late jobs</th><th className="num">Not working</th>
+      <thead><tr><th>{label}</th><th className="num">Outlets</th><th className="num">Equipment</th><th style={{ width: 220 }}>On-time maintenance</th>
+        <th className="num">Change</th><th className="num">Below target</th><th className="num">Late jobs</th><th className="num">Out of service</th>
         {extra?.map(([h]) => <th key={h} className="num">{h}</th>)}</tr></thead>
       <tbody>{rows.map((g) => (
         <tr key={g.id}><td><b>{g.label}</b></td><td className="num">{g.outlets}</td><td className="num">{num(g.machines, 0)}</td>
@@ -88,7 +88,7 @@ function OutletTable({ rows, limit, showDealer = true, showWhy = true }: { rows:
     <>
       <div className="table-wrap"><table className="t rr-t">
         <thead><tr><th>Outlet</th>{showDealer && <th>Dealer · RO</th>}<th style={{ width: 190 }}>On-time maintenance</th><th className="num">Working</th>
-          <th className="num">Late</th><th className="num">Not working</th>{showWhy && <th>Follow up because</th>}</tr></thead>
+          <th className="num">Late</th><th className="num">Out of service</th>{showWhy && <th>Follow up because</th>}</tr></thead>
         <tbody>{shown.map((o) => (
           <tr key={o.code}><td><a href={`#/outlet/${o.code}`}><b>{o.name}</b></a><div className="card-sub">{o.format_name} · {o.city}</div></td>
             {showDealer && <td>{o.dealer_name}<div className="card-sub">RO {o.ro_name}</div></td>}
@@ -130,12 +130,12 @@ export default function RoleReports({ children }: { children?: React.ReactNode }
   return (
     <div className="adm rr">
       <div className="adm-head">
-        <div><h2>{T.title}</h2><div className="sub">{T.sub}</div>
-          <div className="rr-scope"><span className="chip">{d.scope}</span><span>{d.outlets} outlets · {num(d.machines, 0)} machines{d.view !== 'dealer' && d.dealers ? ` · ${d.dealers} dealers` : ''}</span>
-            <span className="adm-hint">as of {dateTimeIST(d.generated)} · maintenance on time over the last 90 days</span></div></div>
+        <div><h2 title={T.sub}>{T.title}</h2>
+          <div className="rr-scope"><span className="chip">{d.scope}</span><span>{d.outlets} outlets · {num(d.machines, 0)} equipment{d.view !== 'dealer' && d.dealers ? ` · ${d.dealers} dealers` : ''}</span>
+            <span className="adm-hint">Last 90 days · {dateTimeIST(d.generated)}</span></div></div>
         <div className="adm-actions">
-          <a className="btn btn-ico" href={file('/api/v1/reports/scorecard.pdf')} title={T.pdfNote}><IReport size={15} /> {T.pdf} (PDF)</a>
-          <a className="btn btn-primary btn-ico" href={file('/api/v1/reports/scorecard.xlsx')} title={T.xlsxNote}><IDownload /> {T.xlsx} (Excel)</a>
+          <a className="btn btn-ico" href={file('/api/v1/reports/scorecard.pdf')} title={T.pdfNote}><IReport size={15} /> Download PDF</a>
+          <a className="btn btn-primary btn-ico" href={file('/api/v1/reports/scorecard.xlsx')} title={T.xlsxNote}><IDownload /> Download Excel</a>
         </div>
       </div>
 
@@ -144,12 +144,12 @@ export default function RoleReports({ children }: { children?: React.ReactNode }
       {d.view === 'executive' && <>
         <div className="rr-tiles">
           <Tile v={d.risks.below_target} l={`outlets below the ${d.target_on_time}% target`} tone={d.risks.below_target ? 'warn' : 'good'} sub={`${d.risks.below_75} of them below 75%`} />
-          <Tile v={d.risks.with_breakdown} l="outlets with a machine not working now" tone={d.risks.with_breakdown ? 'bad' : 'good'} />
-          <Tile v={d.risks.missing_mandatory} l="outlets missing a mandatory machine" tone={d.risks.missing_mandatory ? 'warn' : 'good'} />
+          <Tile v={d.risks.with_breakdown} l="outlets with equipment not working now" tone={d.risks.with_breakdown ? 'bad' : 'good'} />
+          <Tile v={d.risks.missing_mandatory} l="outlets missing required equipment" tone={d.risks.missing_mandatory ? 'warn' : 'good'} />
           <Tile v={inr(d.benefits.cost_saved_month)} l="cost saved per month (estimate)" tone="good" sub={`${num(d.benefits.man_days_month, 0)} man-days saved per month`} />
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Regions at a glance</div><div className="card-sub">Lowest on-time maintenance first · weighted by machine count · dashed line = {d.target_on_time}% target</div></div></div>
+          <div className="card-head"><div><div className="card-title">Regions at a glance</div><div className="card-sub">Lowest on-time maintenance first · weighted by equipment count · dashed line = {d.target_on_time}% target</div></div></div>
           <GroupTable rows={d.regions} label="Region" />
         </div>
         <div className="rr-stack">
@@ -171,20 +171,20 @@ export default function RoleReports({ children }: { children?: React.ReactNode }
 
       {d.view === 'network' && <>
         <div className="rr-tiles">
-          <Tile v={`${d.compliance.outlets_compliant_pct}%`} l="outlets with every mandatory machine" tone={d.compliance.outlets_compliant_pct >= 95 ? 'good' : 'warn'} />
-          <Tile v={d.compliance.machines_missing} l="mandatory machines missing" tone={d.compliance.machines_missing ? 'bad' : 'good'} sub={`in ${d.compliance.outlets_missing} outlets`} />
+          <Tile v={`${d.compliance.outlets_compliant_pct}%`} l="outlets with all required equipment" tone={d.compliance.outlets_compliant_pct >= 95 ? 'good' : 'warn'} />
+          <Tile v={d.compliance.machines_missing} l="mandatory equipment missing" tone={d.compliance.machines_missing ? 'bad' : 'good'} sub={`in ${d.compliance.outlets_missing} outlets`} />
           <Tile v={d.compliance.low_coverage} l="outlets with AMC / calibration cover below 60%" tone={d.compliance.low_coverage ? 'warn' : 'good'} />
           <Tile v={d.compliance.unlocated} l="outlets without a map location" tone={d.compliance.unlocated ? 'warn' : 'good'} sub={`master lists version ${d.master_version}`} />
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Mandatory machines missing</div><div className="card-sub">Machine types each outlet's format must have (master lists) compared with what is registered</div></div>
+          <div className="card-head"><div><div className="card-title">Mandatory equipment missing</div><div className="card-sub">Equipment types each outlet's format must have (master lists) compared with what is registered</div></div>
             <a className="btn btn-sm" href="#/masters">Open master lists</a></div>
           <MissingTable rows={d.missing} />
         </div>
         <div className="rr-stack">
           <div className="card"><div className="card-head"><div><div className="card-title">By outlet format</div><div className="card-sub">Lowest on-time maintenance first</div></div></div>
             <GroupTable rows={d.by_format} label="Format" extra={[['Missing', (g) => g.missing_outlets || 0]]} /></div>
-          <div className="card"><div className="card-head"><div><div className="card-title">Lowest AMC / calibration cover</div><div className="card-sub">Outlets below 60% of machines under a contract</div></div></div>
+          <div className="card"><div className="card-head"><div><div className="card-title">Lowest AMC / calibration cover</div><div className="card-sub">Outlets below 60% of equipment under a contract</div></div></div>
             {d.low_coverage.length ? <div className="table-wrap"><table className="t rr-t"><thead><tr><th>Outlet</th><th>Dealer</th><th className="num">Cover</th></tr></thead>
               <tbody>{d.low_coverage.map((o: Any) => <tr key={o.code}><td><b>{o.name}</b><div className="card-sub">{o.format_name}</div></td><td>{o.dealer_name}</td>
                 <td className="num"><b className="tone-warn">{o.amc_coverage_pct}%</b></td></tr>)}</tbody></table></div> : <div className="empty">Every outlet is above 60%.</div>}</div>
@@ -197,7 +197,7 @@ export default function RoleReports({ children }: { children?: React.ReactNode }
           <GroupTable rows={d.dealers_table} label="Dealer" />
         </div>
         <div className="card">
-          <div className="card-head"><div><div className="card-title">Outlets to follow up with · {d.follow_up.length}</div><div className="card-sub">A machine not working, late jobs or on-time maintenance below {d.target_on_time}%; worst first</div></div></div>
+          <div className="card-head"><div><div className="card-title">Outlets to follow up with · {d.follow_up.length}</div><div className="card-sub">A equipment not working, late jobs or on-time maintenance below {d.target_on_time}%; worst first</div></div></div>
           {d.follow_up.length ? <OutletTable rows={d.follow_up} limit={12} /> : <div className="empty">Every outlet in your region is on track.</div>}
         </div>
         <div className="card">
@@ -210,7 +210,7 @@ export default function RoleReports({ children }: { children?: React.ReactNode }
         <div className="rr-tiles">
           <a className={`rr-tile ${d.escalated.with_you ? 'bad' : 'good'}`} href="#/escalations"><b>{d.escalated.with_you}</b><span>escalated items waiting for you</span><em>{d.escalated.total} escalated in all · open to act</em></a>
           <Tile v={d.follow_up.length} l="outlets to follow up" tone={d.follow_up.length ? 'warn' : 'good'} />
-          <Tile v={d.outlet_rows.filter((o: Any) => o.missing?.length).length} l="outlets missing a mandatory machine" />
+          <Tile v={d.outlet_rows.filter((o: Any) => o.missing?.length).length} l="outlets missing required equipment" />
           {d.spend && <Tile v={inr(d.spend.actual)} l={`maintenance spend ${d.spend.fy}`} sub={`${d.spend.jobs} costed jobs`} />}
         </div>
         <div className="card">
@@ -232,14 +232,14 @@ function MissingTable({ rows }: { rows: Any[] }) {
   const shown = all ? list : list.slice(0, 12)
   return (
     <>
-      <div className="adm-pad" style={{ paddingBottom: 0 }}><input className="rr-search" placeholder="Search outlet, machine, format, dealer or RO" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="adm-pad" style={{ paddingBottom: 0 }}><input className="rr-search" placeholder="Search outlet, equipment, format, dealer or RO" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="table-wrap"><table className="t rr-t">
-        <thead><tr><th>Outlet</th><th>Format</th><th>Dealer · RO</th><th>Missing machine</th><th className="num">Has</th><th className="num">Needs</th></tr></thead>
+        <thead><tr><th>Outlet</th><th>Format</th><th>Dealer · RO</th><th>Missing equipment</th><th className="num">Has</th><th className="num">Needs</th></tr></thead>
         <tbody>{shown.map((m, i) => (
           <tr key={`${m.outlet}-${m.type}-${i}`}><td><b>{m.name}</b></td><td>{m.format_name}</td><td>{m.dealer_name}<div className="card-sub">RO {m.ro_name}</div></td>
             <td><span className="chip chip-red">{m.type}</span></td><td className="num">{m.have}</td><td className="num">{m.need}</td></tr>))}</tbody>
       </table></div>
-      {!list.length && <div className="empty">{rows.length ? 'No line matches the search.' : 'Every outlet has its mandatory machines.'}</div>}
+      {!list.length && <div className="empty">{rows.length ? 'No line matches the search.' : 'Every outlet has its mandatory equipment.'}</div>}
       {list.length > 12 && <div className="foot-note"><button className="btn btn-sm" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button><span>Every line is in the Excel workbook.</span></div>}
     </>
   )

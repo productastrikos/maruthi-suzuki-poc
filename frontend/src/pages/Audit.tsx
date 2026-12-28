@@ -13,13 +13,13 @@ const IDownload = ({ size = 15 }: { size?: number }) => (
 
 // entity filter: the word on the screen and the audit entities behind it
 const GROUPS: [string, string, string[]][] = [
-  ['', 'Everything', []], ['machine', 'Machines', ['machine']], ['plan', 'Plans', ['plan', 'plan_request']],
+  ['', 'Everything', []], ['machine', 'Equipment', ['machine']], ['plan', 'Plans', ['plan', 'plan_request']],
   ['work_order', 'Work orders', ['work_order', 'alert']], ['master', 'Master lists', ['master', 'master_upload', 'type_request']],
   ['user', 'Users', ['user']], ['lift', 'Lifts', ['lift']], ['ticket', 'Tickets', ['ticket']], ['other', 'Settings & bays', ['settings', 'bay']],
 ]
 const ENTITY: Record<string, string> = {
-  machine: 'Machine', plan: 'Maintenance plan', plan_request: 'Date change request', work_order: 'Work order', master: 'Master lists',
-  master_upload: 'Master file', type_request: 'Machine type request', user: 'User', lift: 'Lift', ticket: 'Breakdown ticket', alert: 'Alert',
+  machine: 'Equipment', plan: 'Maintenance plan', plan_request: 'Date change request', work_order: 'Work order', master: 'Master lists',
+  master_upload: 'Master file', type_request: 'Equipment type request', user: 'User', lift: 'Lift', ticket: 'Breakdown ticket', alert: 'Alert',
   settings: 'Setting', bay: 'Bay', session: 'Sign-in',
 }
 const FIELD: Record<string, string> = {
@@ -29,7 +29,7 @@ const FIELD: Record<string, string> = {
   useful_life_years: 'useful life (years)', residual_pct: 'residual value (%)', typical_amc_price: 'typical AMC price',
   depreciation_method: 'depreciation method', renewal_days: 'renewal reminders (days)', warranty_days: 'warranty reminders (days)',
 }
-const STATE: Record<string, string> = { awaiting_approval: 'Waiting for approval', sent_back: 'Sent back', approved: 'Approved', pending: 'Pending',
+const STATE: Record<string, string> = { awaiting_approval: 'Waiting for approval', sent_back: 'Changes requested', approved: 'Approved', pending: 'Pending',
   ready: 'Ready to publish', invalid: 'Has problems', published: 'Published', rejected: 'Rejected', approve: 'Approved', reject: 'Rejected' }
 const IST = 'Asia/Kolkata'
 
@@ -85,7 +85,7 @@ export default function Audit() {
     const id: string = r.entity_id ?? ''
     const mach = (x: string) => machineName[x] ?? (x.startsWith('GF-L') ? `2-Post Lift ${x}` : '')
     switch (r.entity) {
-      case 'machine': case 'lift': return [mach(id) || 'Machine', id]
+      case 'machine': case 'lift': return [mach(id) || 'Equipment', id]
       case 'user': case 'session': return [userName[id] ?? 'User', '']
       case 'master': return [/^v\d+$/.test(id) ? `Version ${id.slice(1)}` : 'Master lists', '']
       case 'plan': case 'plan_request': case 'alert': {
@@ -106,10 +106,12 @@ export default function Audit() {
     if (r.entity === 'master' && a === 'format saved') return 'Saved an outlet format'
     if (r.entity === 'user' && a === 'invited') return `Invited a ${value(r.new_value)}`
     if (r.entity === 'user' && a === 'deactivated') return 'Deactivated a login'
-    if (r.entity === 'type_request' && a === 'requested') return 'Asked for a new machine type'
-    if (r.entity === 'type_request' && (a === 'approved' || a === 'rejected')) return `${cap(a)} a machine type request`
+    if (r.entity === 'type_request' && a === 'requested') return 'Asked for a new equipment type'
+    if (r.entity === 'type_request' && (a === 'approved' || a === 'rejected')) return `${cap(a)} an equipment type request`
     if (a === 'edited' && r.field) return `Changed the ${FIELD[r.field] ?? r.field.replace(/_/g, ' ')}`
-    return cap(a || 'changed')
+    return cap(a || 'changed').replace(/approved\s*[:(]?\s*OK, close it\)?/i, 'Approved and closed')
+      .replace(/OK, I will do it/i, 'Acknowledged').replace(/sent back/i, 'Changes requested')
+      .replace(/machines?\b/gi, 'equipment')
   }
   const change = (r: Any) => {
     if (r.entity === 'session' || (r.entity === 'user' && r.action === 'invited')) return null
@@ -144,8 +146,7 @@ export default function Audit() {
   return (
     <div className="adm">
       <div className="adm-head">
-        <div><h2>Audit log</h2>
-          <div className="sub">Who changed master lists, machines, plans, evidence, approvals and users, and when. Kept across demo resets.</div></div>
+        <div><h2>Audit log</h2></div>
         <div className="adm-actions"><button className="btn btn-primary btn-ico" disabled={!shown.length} onClick={exportCsv}><IDownload /> Download as CSV</button></div>
       </div>
       <div className="card">
@@ -159,7 +160,7 @@ export default function Audit() {
             <select value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>
               {people.map(([n, role]) => <option key={n} value={n}>{n}{role ? ` · ${role}` : ''}</option>)}</select></div>
           <div className="field adm-grow"><label>Search</label>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Machine, value, action…" /></div>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Equipment, value, action…" /></div>
           <label className="adm-switch" title="Sign-ins are left out unless this is on">
             <input type="checkbox" checked={sessions} onChange={(e) => setSessions(e.target.checked)} /> Show sign-ins</label>
         </div>

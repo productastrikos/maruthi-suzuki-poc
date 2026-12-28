@@ -10,7 +10,7 @@ import Planning from './Planning'
 import Tickets from './Tickets'
 
 const TABS: [string, string, (p: { size?: number }) => React.ReactNode][] = [
-  ['overview', 'Overview', IGrid], ['machines', 'Machines', IGrid], ['maintenance', 'Maintenance due', ICalendar], ['lifts', 'Lifts', ILift],
+  ['overview', 'Overview', IGrid], ['machines', 'Equipment', IGrid], ['maintenance', 'Maintenance due', ICalendar], ['lifts', 'Lifts', ILift],
   ['breakdowns', 'Breakdowns', ITicket]]
 
 function Trend({ months }: { months: Any[] }) {
@@ -39,7 +39,7 @@ export default function OutletView({ code, tab }: { code: string; tab: string })
     <>
       <div className="page-head">
         <div>
-          <div className="crumb"><a href="#/landing">{me?.role === 'dealer_admin' ? 'Dealer home' : 'Network'}</a> › {o.name}</div>
+          <div className="crumb"><a href="#/landing">{me?.role === 'dealer_admin' ? 'Dealer home' : 'Network'}</a> › Outlet</div>
           <h2>{o.name}</h2>
           <div className="sub">{o.format_name} · {o.dealer_name} · {o.ro_name} · {o.city}</div>
         </div>
@@ -52,10 +52,10 @@ export default function OutletView({ code, tab }: { code: string; tab: string })
         <>
           <div className="ov-kpis">
             <div className="ov-kpi"><b>{o.on_time_pct}%</b><span>On-time maintenance (90 days)</span></div>
-            <div className="ov-kpi"><b>{num(o.availability_pct, 1)}%</b><span>Machine availability</span></div>
+            <div className="ov-kpi"><b>{num(o.availability_pct, 1)}%</b><span>Equipment availability</span></div>
             <div className="ov-kpi"><b>{o.late}</b><span>Late jobs</span></div>
-            <div className="ov-kpi"><b>{o.not_working}</b><span>Machines not working</span></div>
-            <div className="ov-kpi"><b>{o.machines}</b><span>Machines</span></div>
+            <div className="ov-kpi"><b>{o.not_working}</b><span>Equipment not working</span></div>
+            <div className="ov-kpi"><b>{o.machines}</b><span>Equipment</span></div>
           </div>
           {pilot ? (
             <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 14 }}>
@@ -65,7 +65,7 @@ export default function OutletView({ code, tab }: { code: string; tab: string })
                 {o.trend && <Trend months={o.trend} />}
               </div>
               <div className="card">
-                <div className="card-head"><div><div className="card-title">Lifts</div><div className="card-sub">One line per lift</div></div>
+                <div className="card-head"><div><div className="card-title">Lifts</div></div>
                   <a className="btn btn-sm" href={`#/outlet/${code}/lifts`}>Details</a></div>
                 <div className="today-list">
                   {(lifts.data?.lifts ?? []).map((l: Any) => (
@@ -74,7 +74,7 @@ export default function OutletView({ code, tab }: { code: string; tab: string })
               </div>
             </div>
           ) : (
-            <div className="card" style={{ marginTop: 14 }}><div className="empty">Machine-level records are kept for the pilot outlet only. This outlet shows its summary.</div></div>
+            <div className="card" style={{ marginTop: 14 }}><div className="empty">Detailed records are available for the pilot outlet only.</div></div>
           )}
         </>
       )}

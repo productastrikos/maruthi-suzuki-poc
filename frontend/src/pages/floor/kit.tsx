@@ -97,7 +97,10 @@ export function HeaderTools({ help, compact }: { help: HelpTopic; compact?: bool
   const pick = async (l: Lang) => {
     setLang(l, me?.id)
     if (me) {
-      try { updateUser(await patchJSON<Me>('/api/v1/auth/me', { lang: l })) } catch { /* offline: kept in this browser */ }
+      try {
+        const updated = await patchJSON<Me>('/api/v1/auth/me', { lang: l })
+        if (getUser()?.id === me.id && getLang() === l) updateUser(updated)
+      } catch { /* offline: kept in this browser */ }
     }
   }
   return (
@@ -105,13 +108,13 @@ export function HeaderTools({ help, compact }: { help: HelpTopic; compact?: bool
       {compact ? (
         <div className="fl-lang-pop">
           <button className="fl-lang-cur" onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} aria-label={t('lang')}>
-            🌐 {LANGS.find(([l]) => l === lang)?.[1]}</button>
+            {LANGS.find(([l]) => l === lang)?.[1]}</button>
           {open && <div className="fl-lang-menu" role="menu">{LANGS.map(([l, label]) => (
             <button key={l} role="menuitem" className={lang === l ? 'on' : ''} onClick={() => { pick(l); setOpen(false) }}>{label}</button>))}</div>}
         </div>
       ) : (
         <div className="fl-lang" role="group" aria-label={t('lang')}>
-          {LANGS.map(([l, label]) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => pick(l)}>{label}</button>)}
+          {LANGS.map(([l, label]) => <button key={l} className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => pick(l)}>{label}</button>)}
         </div>
       )}
       <HelpButton topic={help} />
@@ -179,7 +182,7 @@ export function UsageBar({ u }: { u: { used: number; every: number } }) {
   )
 }
 
-// ------------------------------------------------------------------ help: placeholder video + read-aloud + three steps
+// ------------------------------------------------------------------ help: read-aloud + three steps
 export type HelpTopic = 'home' | 'bd' | 'wd' | 'scan' | 'jobs' | 'ap'
 export function HelpButton({ topic }: { topic: HelpTopic }) {
   const [open, setOpen] = useState(false)
@@ -188,7 +191,7 @@ export function HelpButton({ topic }: { topic: HelpTopic }) {
   const speak = () => {
     try {
       const u = new SpeechSynthesisUtterance(steps.join('. '))
-      u.lang = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN' }[getLang()]
+      u.lang = { en: 'en-IN', hi: 'hi-IN' }[getLang()]
       window.speechSynthesis.cancel()
       window.speechSynthesis.speak(u)
     } catch { /* no speech in this browser */ }
@@ -200,7 +203,6 @@ export function HelpButton({ topic }: { topic: HelpTopic }) {
         <div className="fl-modal" role="dialog" aria-modal="true" aria-label={t('help.title')} onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
           <div className="fl-modal-box">
             <div className="fl-h" style={{ margin: 0 }}>{t('help.title')}</div>
-            <div className="fl-video">▶ {t('help.video')}</div>
             <button className="fl-btn full" onClick={speak}><ISound size={20} /> {t('help.audio')}</button>
             <ol className="fl-steps">{steps.map((s) => <li key={s}>{s}</li>)}</ol>
             <button className="fl-btn primary full" onClick={() => setOpen(false)}><IX size={18} /> {t('btn.close')}</button>

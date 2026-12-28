@@ -220,8 +220,8 @@ class Auth:
         return self.db.one("SELECT * FROM users WHERE id=? AND active=1", (uid,))
 
     def set_lang(self, user, lang):
-        if lang not in ("en", "hi", "kn"):
-            raise ValueError("language must be en, hi or kn")
+        if lang not in ("en", "hi"):
+            raise ValueError("language must be en or hi")
         self.db.x("UPDATE users SET lang=? WHERE id=?", (lang, user["id"]))
         return self.public({**user, "lang": lang})
 

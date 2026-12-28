@@ -186,7 +186,7 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
     const r = (o.pilot ? 7 : 2.8 + 3.6 * Math.sqrt(o.machines / maxM)) * px
     return (
       <g key={o.code} className="gis-dot" onClick={(e) => { e.stopPropagation(); if (!drag.current?.moved) onPick(o) }}
-        onMouseMove={(e) => tip(e, o.name, `${o.format_name ?? ''} · ${o.on_time_pct}% on time · ${o.machines} machines`)} onMouseLeave={() => setHover(null)}>
+        onMouseMove={(e) => tip(e, o.name, `${o.format_name ?? ''} · ${o.on_time_pct}% on time · ${o.machines} equipment`)} onMouseLeave={() => setHover(null)}>
         <circle cx={x} cy={y} r={r + 1.2 * px} fill="#fff" />
         <circle cx={x} cy={y} r={r} fill={onTimeColor(o.on_time_pct)} stroke={o.pilot ? '#1e4fb8' : picked?.code === o.code ? '#0f172a' : 'none'}
           strokeWidth={(o.pilot ? 2.6 : 1.6) * px} />
@@ -229,7 +229,7 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
             const r = (7 + Math.min(5, Math.sqrt(c.members.length) * 1.4)) * px
             return (
               <g key={`c-${c.members[0].code}`} className="gis-dot gis-cluster" onClick={(e) => { e.stopPropagation(); if (!drag.current?.moved) zoomTo(c.members) }}
-                onMouseMove={(e) => tip(e, `${c.members.length} outlets here`, `${pct}% on time (by machines) · click to zoom in`)} onMouseLeave={() => setHover(null)}>
+                onMouseMove={(e) => tip(e, `${c.members.length} outlets here`, `${pct}% on time (by equipment) · click to zoom in`)} onMouseLeave={() => setHover(null)}>
                 <circle cx={c.x} cy={c.y} r={r + 1.6 * px} fill="#fff" />
                 <circle cx={c.x} cy={c.y} r={r} fill={onTimeColor(pct)} />
                 <text x={c.x} y={c.y} className="gis-cluster-n" style={{ fontSize: 9.5 * px }}>{c.members.length}</text>
@@ -243,11 +243,11 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
         <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out">−</button>
         <button onClick={() => setView({ k: 1, x: 0, y: 0 })} aria-label="Show all of India" title="Show all of India">⌂</button>
       </div>
-      <div className="gis-layers">
-        <b>Layers</b>
+      <details className="gis-layers">
+        <summary>Layers</summary>
         {([['states', 'States & UTs'], ['outlets', 'Outlets'], ['names', 'State names']] as [keyof typeof layers, string][]).map(([k, l]) => (
           <label key={k}><input type="checkbox" checked={layers[k]} onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} /> {l}</label>))}
-      </div>
+      </details>
       
       {hover && <div className="gis-tip" style={{ left: hover.x, top: hover.y }}><b>{hover.text}</b>{hover.sub && <span>{hover.sub}</span>}</div>}
       {listing && (
@@ -258,7 +258,7 @@ export default function IndiaMap({ outlets, onPick, picked, onRegion, region, he
               <i style={{ background: onTimeColor(o.on_time_pct) }} /><span>{o.name}</span><b>{o.on_time_pct}%</b></button>))}
         </div>)}
       {unlocated > 0 && <div className="gis-unlocated">{unlocated} outlet{unlocated > 1 ? 's' : ''} without a location in the master list (not on the map)</div>}
-      <div className="gis-source" title={proj.meta?.note}>Boundary: official outline of India (Survey of India, via DataMeet) · simplified for display</div>
+      <div className="gis-source" title={proj.meta?.note}>Survey of India · DataMeet</div>
     </div>
   )
 }

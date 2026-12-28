@@ -51,7 +51,7 @@ def task_words(task, breakdown=False):
 LIFT_STOP_PROBLEMS = {"Lock not opening", "Not lowering", "Noise / shaking"}
 
 BAY_TYPE_KEY = {"EXP": "bay.express", "TECH": "bay.tech", "DIAG": "bay.diag", "BODY": "bay.body", "ALIGN": "bay.align",
-                "WASH": "bay.wash", "PARK": "bay.park"}
+                "WASH": "bay.wash", "PARK": "bay.park", "ELEC": "bay.elec", "TWO_TECH": "bay.twoTech"}
 
 
 def bay_short(bay):

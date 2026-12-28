@@ -165,7 +165,7 @@ export function CompleteServiceModal({ asset, plan, plans, onClose, onDone }: {
     )
   }
   return (
-    <Modal title="Work done: send for approval" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
+    <Modal title="Log service: send for approval" sub={`${asset.name}${cur ? ` · ${cur.task}` : ''}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !!missing} onClick={submit} title={missing}>{busy ? 'Sending…' : 'Send for approval'}</button></>}>
       {options.length > 1 && (
@@ -217,10 +217,10 @@ export function RepairDoneModal({ ticket, onClose, onDone }: { ticket: Any; onCl
     } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
   }
   return (
-    <Modal title="Repair done: send for approval" sub={`${ticket.id} · ${ticket.title}`} onClose={onClose}
+    <Modal title="Log repair: send for approval" sub={`${ticket.id} · ${ticket.title}`} onClose={onClose}
       footer={<><button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !!missing} title={missing} onClick={submit}>{busy ? 'Sending…' : 'Send for approval'}</button></>}>
-      <div className="field"><label>What was repaired</label><textarea value={rc.action_taken} placeholder="Repair done, parts replaced, test result" onChange={(e) => setRc({ ...rc, action_taken: e.target.value })} /></div>
+      <div className="field"><label>What was repaired</label><textarea value={rc.action_taken} placeholder="Log repair, parts replaced, test result" onChange={(e) => setRc({ ...rc, action_taken: e.target.value })} /></div>
       <div className="field-row">
         <div className="field"><label>Working again at (fix time)</label><input type="datetime-local" value={fixed} onChange={(e) => setFixed(e.target.value)} /></div>
         <div className="field"><label>Repair cost (₹) · 0 if covered by AMC</label><input type="number" min="0" value={rc.cost} placeholder="0" onChange={(e) => setRc({ ...rc, cost: e.target.value })} /></div>
@@ -228,7 +228,7 @@ export function RepairDoneModal({ ticket, onClose, onDone }: { ticket: Any; onCl
       <div className={`evidence-rule ${missing ? 'missing' : 'ok'}`}><b>Mandatory evidence:</b> {RULE_TEXT[rule]}
         {rule === 'Photo+Checklist' && <> · <a href={`/app/#/work?job=breakdown:${ticket.id}`}>open in the phone app</a></>}</div>
       {rule === 'Bill' && <ProofPicker files={files} setFiles={setFiles} cost={amount} required="invoice" />}
-      <div className="hint">"Not working" time stops at the fix time. The ticket closes and its alert clears only after someone else approves it.</div>
+      <div className="hint">Downtime ends at the repair time. Approval closes the ticket and clears the alert.</div>
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
     </Modal>
   )
@@ -256,7 +256,7 @@ export function ServicePanel({ assetId, assetName }: { assetId: string; assetNam
                 <tr key={p.id}>
                   <td><b>{p.task}</b><div className="card-sub">{p.every_label} · last {p.last_done.legacy ? '~' : ''}{dateYIST(p.last_done.ts)}</div></td>
                   <td>{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} /></td>
-                  <td><button className="btn btn-sm" onClick={() => setDone(p)}>Work done</button></td>
+                  <td><button className="btn btn-sm" onClick={() => setDone(p)}>Log service</button></td>
                 </tr>
               ))}
               {plans.data && !list.length && <tr><td colSpan={3} className="empty">No planned tasks</td></tr>}

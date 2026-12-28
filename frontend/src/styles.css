@@ -1136,22 +1136,6 @@ table.t.eq .c-name { min-width: 230px; }
 .fl-side-qr svg { width: 100%; height: 100%; display: block; }
 .fl-side-scan { font-weight: 700; color: #1e293b; font-size: 15px; line-height: 1.4; display: flex; gap: 6px; align-items: flex-start; }
 .fl-side-scan svg { flex-shrink: 0; margin-top: 2px; color: #3b6fe0; }
-/* Kannada: slightly smaller text so words fit (the phone app sets lang on its root) */
-.fl-app:lang(kn) .fl-bar a span { font-size: 10.5px; }
-.fl-app:lang(kn) .fl-title { font-size: 16px; }
-.fl-app:lang(kn) .fl-h { font-size: 19px; line-height: 1.35; }
-.fl-app:lang(kn) .fl-bigbtn { font-size: 15px; line-height: 1.3; }
-.fl-app:lang(kn) .fl-card-title { font-size: 15.5px; }
-.fl-app:lang(kn) .fl-card-sub, .fl-app:lang(kn) .fl-task, .fl-app:lang(kn) .fl-note, .fl-app:lang(kn) .fl-longtask { font-size: 14px; }
-.fl-app:lang(kn) .fl-btn, .fl-app:lang(kn) .fl-yn button { font-size: 15px; }
-.fl-app:lang(kn) .fl-choice button, .fl-app:lang(kn) .fl-check-text { font-size: 15.5px; }
-.fl-app:lang(kn) .fl-tiles button { font-size: 14px; }
-.fl-app:lang(kn) .fl-label { font-size: 12.5px; letter-spacing: .02em; }
-.fl-app:lang(kn) .fl-help, .fl-app:lang(kn) .fl-hero-switch { font-size: 10px; }
-.fl-app:lang(kn) .status-chip { font-size: 11px; }
-.fl-app:lang(kn) .fl-sum { font-size: 14.5px; grid-template-columns: 110px 1fr; }
-.fl-app:lang(kn) .fl-why, .fl-app:lang(kn) .fl-stop small { font-size: 13.5px; }
-.fl-app:lang(kn) .fl-stop { font-size: 16px; }
 
 /* ===== admin pages ===== */
 /* Master lists, Users, Audit log, Reports & budget: full content width, 13-14 px body text, sentence-case labels */

@@ -20,19 +20,20 @@ PILOT_DEALER = "S01"
 
 FORMATS = [  # code, name, note
     ("ARENA", "Main workshop (ARENA)", ""),
-    ("EXT", "Extension workshop", "Meaning to confirm with MSIL"),
-    ("RURAL", "Rural outlet / MSSSP", ""),
+    ("EXT", "E - Workshop", ""),
+    ("RURAL", "R - Outlet", ""),
     ("NEXA", "NEXA workshop", ""),
-    ("NEXA_RURAL", "NEXA rural (compact)", ""),
+    ("NEXA_RURAL", "NEXA Rural", ""),
+    ("MSSSP", "Maruti Suzuki Sales and Service Point (MSSSP)", ""),
     ("MASS", "MASS", "Scope to confirm (outside the BRD user count)"),
     ("SOW", "Service on Wheels", "Scope to confirm (outside the BRD user count)"),
     ("BOW", "Bodyshop on Wheels", "Scope to confirm (outside the BRD user count)"),
-    ("PND", "Pick-up and drop", "Scope to confirm: may have no machines to track"),
+    ("PND", "Pick-up and drop", "Scope to confirm: may have no equipment"),
     ("QUICK", "Quickstop", "Scope to confirm (outside the BRD user count)"),
 ]
 BAY_TYPES = [("EXP", "Express"), ("TECH", "Tech (mechanical / general repair)"), ("DIAG", "Diagnostic"),
              ("BODY", "Body shop (denting / preparation / paint booth)"), ("ALIGN", "Wheel alignment / tyre"), ("WASH", "Washing"),
-             ("PARK", "Parking")]
+             ("PARK", "Parking"), ("ELEC", "Electrician bay"), ("TWO_TECH", "Two-tech bay")]
 
 # type_code, category, name, variants, importance, calibration, iot kit, icon id, typical AMC price (Rs / year)
 TYPES = [
@@ -63,7 +64,7 @@ TASKS = [
     ("LIFT-SC", "Hydraulic hoses and safety locks check", "Inspection", "Monthly", 3, "In-house", "Photo+Checklist"),
     ("LIFT-SC", "Load test and safety certificate", "Inspection", "Yearly", 30, "Outside company", "Certificate"),
     ("COMP", "Drain receiver, check oil level", "Preventive", "Daily", 0, "In-house", "Photo+Checklist"),
-    ("COMP", "Oil, oil filter and separator change", "Preventive", "Quarterly", 7, "Outside company", "Bill"),
+    ("COMP", "Oil, oil filter and separator change", "Part replacement", "Quarterly", 7, "Outside company", "Bill"),
     ("COMP", "Safety valve test", "Inspection", "Yearly", 30, "Outside company", "Certificate"),
     ("EGA-4G", "Annual NABL calibration certificate", "Calibration", "Yearly", 30, "Outside company", "Certificate"),
     ("EGA-4G", "Check visit: leak test, HC residue and zero check", "Inspection", "Half-yearly", 14, "Outside company", "Bill"),
@@ -79,7 +80,7 @@ TASKS = [
     ("OIL", "Meter accuracy check", "Calibration", "Quarterly", 7, "In-house", "Photo+Checklist"),
 ]
 EVERY_DAYS = {"Daily": 1, "Weekly": 7, "Monthly": 30, "Quarterly": 91, "Half-yearly": 182, "Yearly": 365}
-TASK_TYPES = ("Preventive", "Inspection", "Calibration")
+TASK_TYPES = ("Preventive", "Inspection", "Calibration", "Part replacement")
 DONE_BY = ("In-house", "Outside company")
 EVIDENCE = ("Bill", "Certificate", "Photo+Checklist")
 IMPORTANCE = ("Normal", "Very important")
@@ -224,7 +225,7 @@ CREATE TABLE IF NOT EXISTS outlet_formats (code TEXT, version_id INTEGER, name T
 CREATE TABLE IF NOT EXISTS bay_types (code TEXT, version_id INTEGER, name TEXT, PRIMARY KEY(code, version_id));
 CREATE TABLE IF NOT EXISTS machine_types (type_code TEXT, version_id INTEGER, category TEXT, name TEXT, variants TEXT,
     default_importance TEXT, calibration_required INTEGER, iot_kit_available INTEGER, icon TEXT, typical_amc_price REAL,
-    retired INTEGER DEFAULT 0, PRIMARY KEY(type_code, version_id));
+    retired INTEGER DEFAULT 0, per_bay REAL, per_load REAL, PRIMARY KEY(type_code, version_id));
 CREATE TABLE IF NOT EXISTS task_templates (id TEXT, version_id INTEGER, type_code TEXT, task_name TEXT, task_type TEXT,
     frequency TEXT, reminder_days INTEGER, default_done_by TEXT, mandatory_evidence TEXT, PRIMARY KEY(id, version_id));
 CREATE TABLE IF NOT EXISTS applicability (type_code TEXT, format_code TEXT, version_id INTEGER, rule TEXT, min_qty INTEGER,
@@ -477,7 +478,7 @@ class Masters:
         now = now or time.time()
         name = str(body.get("name") or "").strip()
         if not name or len(name) > 80:
-            raise ValueError("machine name is required")
+            raise ValueError("Equipment name is required")
         rid = "TR-" + str(int(now * 1000))[-7:]
         self.db.x("INSERT INTO type_requests(id, outlet, name, category, reason, requested_by, requested_by_name, requested_at, state) "
                   "VALUES(?,?,?,?,?,?,?,?, 'pending')",
@@ -516,7 +517,7 @@ class Masters:
     # ------------------------------------------------------------ template (download) and upload (validate -> preview -> publish)
     SHEETS = {
         "machine_types": ["type_code", "category", "equipment_type", "variants", "default_criticality", "calibration_required",
-                          "iot_kit_available"],
+                          "iot_kit_available", "per_bay", "per_load"],
         "maintenance_tasks": ["type_code", "task_name", "task_type", "frequency", "reminder_days", "default_done_by", "mandatory_evidence"],
         "outlets": ["outlet_code", "name", "format", "parent_dealer", "ro", "city", "state", "latitude", "longitude"],
         "bay_types": ["bay_type_code", "name"],
@@ -530,7 +531,8 @@ class Masters:
         return {
             "machine_types": [{"type_code": t["type_code"], "category": t["category"], "equipment_type": t["name"], "variants": t["variants"],
                                "default_criticality": t["default_importance"], "calibration_required": "Yes" if t["calibration_required"] else "No",
-                               "iot_kit_available": "Yes" if t["iot_kit_available"] else "No"} for t in self.types(include_retired=False)],
+                               "iot_kit_available": "Yes" if t["iot_kit_available"] else "No",
+                               "per_bay": t["per_bay"], "per_load": t["per_load"]} for t in self.types(include_retired=False)],
             "maintenance_tasks": [{k: t[k] for k in ("type_code", "task_name", "task_type", "frequency", "reminder_days", "default_done_by",
                                                      "mandatory_evidence")} for t in self.tasks()],
             "applicability": [{"type_code": tc, **{f: rules.get(f, "N/A") for f in fmts}} for tc, rules in app.items()
@@ -550,13 +552,14 @@ class Masters:
             ["1. One row per item. Keep the header row exactly as it is."],
             ["2. machine_types: type_code must be unique (letters, digits, -). default_criticality: Normal or Very important. "
              "calibration_required / iot_kit_available: Yes or No."],
-            ["3. maintenance_tasks: type_code must exist in machine_types. task_type: Preventive, Inspection or Calibration. "
+            ["per_bay and per_load are optional equipment quantities. Use non-negative numbers or leave blank if unknown."],
+            ["3. maintenance_tasks: type_code must exist in machine_types. task_type: Preventive, Inspection, Calibration or Part replacement. "
              "frequency: Daily, Weekly, Monthly, Quarterly, Half-yearly or Yearly. default_done_by: In-house or Outside company. "
              "mandatory_evidence: Bill, Certificate or Photo+Checklist."],
             [f"4. applicability: one column per outlet format ({', '.join(fmts)}). Write Mandatory:<minimum quantity>, Optional or N/A."],
             ["5. outlets: format must be one of the format codes above; parent_dealer and ro must be known codes."],
-            ["6. Upload the file under Master lists -> Upload. You will see row-level errors and a preview before anything is published."],
-            ["7. A type left out of machine_types is retired: it can no longer be added, but existing machines keep their history."],
+            ["6. Upload the file under Equipment lists -> Upload. You will see row-level errors and a preview before anything is published."],
+            ["7. A type left out of machine_types is retired: it can no longer be added, but existing equipment retains its history."],
             ["Note: MSIL NDNC's 'List of Equipment.xlsx' can be mapped to these columns once its headers are shared."],
         ], [140])]
         for name in order:
@@ -581,6 +584,9 @@ class Masters:
                 continue
             head = [h.strip() for h in rows[0]]
             want = self.SHEETS.get(name)
+            # Accept the original seven-column template. Missing quantity columns preserve existing values.
+            if name == "machine_types" and head == want[:-2]:
+                want = head
             if want and head[: len(want)] != want:
                 errors.append({"sheet": name, "row": 1, "message": f"Header must be: {', '.join(want)}"})
                 continue
@@ -626,7 +632,17 @@ class Masters:
                     err("machine_types", row, f"{k} must be Yes or No")
                 yn[k] = v == "yes"
             known = self.type_by_code(code)
-            types.append({"type_code": code, "category": str(rec.get("category", "")).strip() or "Workshop machinery", "name": name,
+            quantities = {}
+            for field in ("per_bay", "per_load"):
+                raw = rec.get(field, (known or {}).get(field))
+                try:
+                    value = None if raw is None or not str(raw).strip() else float(raw)
+                    if value is not None and (not math.isfinite(value) or value < 0):
+                        raise ValueError
+                    quantities[field] = value
+                except (TypeError, ValueError, OverflowError):
+                    err("machine_types", row, f"{field} must be a non-negative number or blank")
+            types.append({**quantities, "type_code": code, "category": str(rec.get("category", "")).strip() or "Workshop machinery", "name": name,
                           "variants": str(rec.get("variants", "")).strip(), "default_importance": imp, **yn,
                           "icon": (known or {}).get("icon") or "", "typical_amc_price": (known or {}).get("typical_amc_price") or 20000})
         for rec in sheets.get("maintenance_tasks", []):
@@ -637,9 +653,9 @@ class Masters:
             name = str(rec.get("task_name", "")).strip()
             if not name:
                 err("maintenance_tasks", row, "task_name is empty")
-            tt = str(rec.get("task_type", "")).strip().title()
+            tt = str(rec.get("task_type", "")).strip().capitalize()
             if tt not in TASK_TYPES:
-                err("maintenance_tasks", row, "task_type must be Preventive, Inspection or Calibration")
+                err("maintenance_tasks", row, "task_type must be Preventive, Inspection, Calibration or Part replacement")
             fq = str(rec.get("frequency", "")).strip().capitalize().replace("Half-Yearly", "Half-yearly")
             if fq not in EVERY_DAYS:
                 err("maintenance_tasks", row, "frequency must be Daily, Weekly, Monthly, Quarterly, Half-yearly or Yearly")
@@ -717,7 +733,7 @@ class Masters:
                 seen_b.add(code)
                 bays.append({"code": code, "name": rec["name"].strip()})
         if not types:
-            err("machine_types", None, "No machine types found")
+            err("machine_types", None, "No equipment types found")
         return {"types": types, "tasks": tasks, "applicability": app, "outlets": outlets, "bay_types": bays}, errors
 
     def diff(self, parsed):
@@ -731,6 +747,7 @@ class Masters:
                 o, n = cur[c], new[c]
                 fields = [f for f, nf in (("category", "category"), ("name", "name"), ("variants", "variants"),
                                           ("default_importance", "default_importance")) if (o[f] or "") != (n[nf] or "")]
+                fields.extend(k for k in ("per_bay", "per_load") if o.get(k) != n.get(k))
                 if bool(o["calibration_required"]) != n["calibration_required"]:
                     fields.append("calibration_required")
                 if bool(o["iot_kit_available"]) != n["iot_kit_available"]:
@@ -785,15 +802,15 @@ class Masters:
         new_codes = {t["type_code"] for t in parsed["types"]}
         for t in parsed["types"]:
             self.db.x("INSERT INTO machine_types(type_code, version_id, category, name, variants, default_importance, calibration_required, "
-                      "iot_kit_available, icon, typical_amc_price, retired) VALUES(?,?,?,?,?,?,?,?,?,?,0)",
+                      "iot_kit_available, icon, typical_amc_price, per_bay, per_load, retired) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
                       (t["type_code"], v, t["category"], t["name"], t["variants"], t["default_importance"], int(t["calibration_required"]),
-                       int(t["iot_kit_available"]), t["icon"], t["typical_amc_price"]))
+                       int(t["iot_kit_available"]), t["icon"], t["typical_amc_price"], t.get("per_bay"), t.get("per_load")))
         for t in self.types(old):      # types left out are retired: kept for the history of existing machines
             if t["type_code"] not in new_codes:
                 self.db.x("INSERT INTO machine_types(type_code, version_id, category, name, variants, default_importance, calibration_required, "
-                          "iot_kit_available, icon, typical_amc_price, retired) VALUES(?,?,?,?,?,?,?,?,?,?,1)",
+                          "iot_kit_available, icon, typical_amc_price, per_bay, per_load, retired) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)",
                           (t["type_code"], v, t["category"], t["name"], t["variants"], t["default_importance"], t["calibration_required"],
-                           t["iot_kit_available"], t["icon"], t["typical_amc_price"]))
+                           t["iot_kit_available"], t["icon"], t["typical_amc_price"], t.get("per_bay"), t.get("per_load")))
         for i, t in enumerate(parsed["tasks"]):
             self.db.x("INSERT INTO task_templates(id, version_id, type_code, task_name, task_type, frequency, reminder_days, default_done_by, "
                       "mandatory_evidence) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -809,6 +826,9 @@ class Masters:
             self.db.x("INSERT INTO outlet_formats(code, version_id, name, note, active) VALUES(?,?,?,?,?)",
                       (f["code"], v, f["name"], f["note"], f["active"]))
         bts = parsed.get("bay_types") or [{"code": b["code"], "name": b["name"]} for b in self.bay_types(old)]
+        # Older workbooks predate the two additional bay types.
+        bts = [*bts, *(b for b in self.bay_types(old) if b["code"] in ("ELEC", "TWO_TECH")
+                       and not any(row["code"] == b["code"] for row in bts))]
         self.db.many("INSERT INTO bay_types(code, version_id, name) VALUES(?,?,?)", [(b["code"], v, b["name"]) for b in bts])
         ols = parsed.get("outlets")
         if ols is None:

@@ -69,7 +69,7 @@ def whoami(request: Request):
     return ctx.auth.public(me(request))
 
 
-@router.patch("/api/v1/auth/me", tags=["Sign in"], summary="Remember the user's language (en, hi, kn)")
+@router.patch("/api/v1/auth/me", tags=["Sign in"], summary="Remember the user's language (en, hi)")
 def set_me(request: Request, body: dict = Body(...)):
     return _err(ctx.auth.set_lang, me(request), body.get("lang"))
 
@@ -115,7 +115,7 @@ def approvals(request: Request):
     return ctx.wf.approvals(me(request))
 
 
-@router.post("/api/v1/approvals/{wo_id}/approve", tags=["Approvals"], summary="OK, close it")
+@router.post("/api/v1/approvals/{wo_id}/approve", tags=["Approvals"], summary="Approve and close")
 def approve(request: Request, wo_id: str):
     w = _err(ctx.wf.approve, me(request), wo_id)
     if ctx.on_closed:
@@ -123,7 +123,7 @@ def approve(request: Request, wo_id: str):
     return w
 
 
-@router.post("/api/v1/approvals/{wo_id}/send-back", tags=["Approvals"], summary="Send back with a reason")
+@router.post("/api/v1/approvals/{wo_id}/send-back", tags=["Approvals"], summary="Request changes with a reason")
 def send_back(request: Request, wo_id: str, body: dict = Body(...)):
     return _err(ctx.wf.send_back, me(request), wo_id, body.get("reason"), body.get("proofs"))
 
@@ -154,7 +154,7 @@ def escalation_action(request: Request, body: dict = Body(...)):
 
 
 @router.post("/api/v1/escalations/approvals/{wo_id}/approve", tags=["Alerts"],
-             summary="Dealer Admin: close a job that waited past the workshop manager (OK, close it)")
+             summary="Dealer Admin: close a job that waited past the workshop manager")
 def escalation_approve(request: Request, wo_id: str):
     u = me(request)
     if u["role"] != "dealer_admin" or not ctx.auth.sees_outlet(u, PILOT_OUTLET):
@@ -178,7 +178,7 @@ def alerts(request: Request):
     return ctx.wf.alerts(me(request))
 
 
-@router.post("/api/v1/reminders/{alert_id}/seen", tags=["Alerts"], summary="OK, I will do it")
+@router.post("/api/v1/reminders/{alert_id}/seen", tags=["Alerts"], summary="Acknowledge")
 def alert_seen(request: Request, alert_id: str):
     return ctx.wf.ack(me(request), alert_id)
 
@@ -203,7 +203,7 @@ def floor_machines():
 def floor_machine(request: Request, asset_id: str):
     m = next((x for x in ctx.wf.floor_machines() if x["id"] == asset_id), None)
     if not m:
-        raise HTTPException(404, "unknown machine")
+        raise HTTPException(404, "unknown equipment")
     jobs = [j for j in ctx.wf.floor_jobs(me(request)) if j["asset_id"] == asset_id]
     recs = ctx.planner.records(asset_id=asset_id)[:5]
     tc = CAT_TO_TYPE.get(m.get("cat_id") or "")
@@ -211,7 +211,7 @@ def floor_machine(request: Request, asset_id: str):
             "type_code": tc}
 
 
-@router.get("/api/v1/floor/scan", tags=["Shop floor"], summary="Find a machine from its QR sticker text")
+@router.get("/api/v1/floor/scan", tags=["Shop floor"], summary="Find equipment from its QR sticker text")
 def floor_scan(code: str):
     return _err(ctx.wf.resolve_code, code)
 
@@ -310,7 +310,7 @@ def master():
             "requests": m.requests(), "mapping_note": "MSIL NDNC's 'List of Equipment.xlsx' can be mapped here once its columns are shared."}
 
 
-@router.get("/api/v1/master/allowed-types", tags=["Master lists"], summary="Machine types an outlet may add (by its format)")
+@router.get("/api/v1/master/allowed-types", tags=["Master lists"], summary="Equipment types an outlet may add (by its format)")
 def allowed_types(request: Request, outlet: Optional[str] = None):
     u = me(request)
     code = outlet or (u["scope_ref"] if u["scope_type"] == "outlet" else PILOT_OUTLET)
@@ -326,7 +326,7 @@ def master_template(blank: bool = False):
 
 
 # prepared "version 2" for the pitch: the live lists plus one new machine type that becomes mandatory for NEXA rural outlets
-DEMO_V2_TYPE = ["AC-RR", "Air conditioning", "AC refrigerant recovery & recharge machine", "R134a|R1234yf", "Normal", "Yes", "No"]
+DEMO_V2_TYPE = ["AC-RR", "Air conditioning", "AC refrigerant recovery & recharge unit", "R134a|R1234yf", "Normal", "Yes", "No"]
 DEMO_V2_TASKS = [["AC-RR", "Leak test, hoses and recovery filter check", "Inspection", "Monthly", "3", "In-house", "Photo+Checklist"],
                  ["AC-RR", "Scale and pressure gauge calibration", "Calibration", "Yearly", "30", "Outside company", "Certificate"]]
 DEMO_V2_RULES = {"NEXA_RURAL": "Mandatory:1", "ARENA": "Optional", "NEXA": "Optional", "EXT": "Optional", "RURAL": "Optional"}

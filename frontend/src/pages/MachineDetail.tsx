@@ -44,7 +44,7 @@ export default function MachineDetail({ id }: { id: string }) {
   const [tab, setTab] = useState<'overview' | 'history' | 'docs' | 'activity'>('overview')
   const d = m.data
   if (m.error && !d) return <div className="card"><div className="empty">{m.error.replace(/^Error: /, '')}</div></div>
-  if (!d) return <div className="loading">Loading machine…</div>
+  if (!d) return <div className="loading">Loading equipment…</div>
   const [kind, text] = machineStatus(d.status, d.plan.overdue > 0, d.plan.next?.days_left ?? null, DESK_WORDS)
   const v = d.value
   return (
@@ -72,7 +72,7 @@ export default function MachineDetail({ id }: { id: string }) {
             <div className="kv" style={{ padding: 0, gridTemplateColumns: '170px 1fr' }}>
               <span className="k">Type</span><span>{d.category}{d.type_code ? ` (${d.type_code})` : ''}</span>
               <span className="k">Bay</span><span>{d.bay?.label ?? d.location}</span>
-              <span className="k">How important?</span><span>{d.criticality}</span>
+              <span className="k">Priority?</span><span>{d.criticality}</span>
               <span className="k">Quantity</span><span>{d.qty}</span>
               <span className="k">Installed</span><span>{d.installed || '—'}</span>
               <span className="k">Warranty</span><span>{d.warranty ? <>{d.warranty.ends} · {d.warranty.days_left} days left{d.warranty.late_maintenance_warning && <div className="tone-bad" style={{ fontWeight: 700 }}>⚠ Late maintenance may void the warranty</div>}</> : (d.warranty_end ? `Ended ${d.warranty_end}` : '—')}</span>
@@ -97,7 +97,7 @@ export default function MachineDetail({ id }: { id: string }) {
         )}
         {tab === 'history' && (
           <div className="table-wrap" style={{ marginTop: 10 }}><table className="t">
-            <thead><tr><th>Date</th><th>Type</th><th>Work done</th><th>Done by</th><th className="num">Cost</th><th>Documents</th></tr></thead>
+            <thead><tr><th>Date</th><th>Type</th><th>Log service</th><th>Done by</th><th className="num">Cost</th><th>Documents</th></tr></thead>
             <tbody>{d.history.map((r: Any) => <tr key={r.id}><td>{dateYIST(r.ts)}</td><td>{r.kind}</td><td>{r.summary}</td><td>{r.by}</td><td className="num">{r.cost ? inr(r.cost) : '—'}</td>
               <td>{r.proofs.map((p: Any) => <a key={p.id} href={file(p.url)} target="_blank" rel="noreferrer" className="doc-link"><span className="doc-ico"><DocIcon mime={p.mime} /></span>{p.label}</a>)}</td></tr>)}</tbody>
           </table>{!d.history.length && <div className="empty">No maintenance recorded yet.</div>}</div>

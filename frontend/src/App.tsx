@@ -3,9 +3,10 @@ import { usePoll, type Any } from './api'
 import { can, useSession } from './auth'
 import { FlowCtx } from './flow'
 import { SHOW_IOT } from './config'
-import { initLang } from './i18n'
-import { IBell, ICalendar, ICheckCircle, IDatabase, IFile, IGrid, IHome, ILift, IReport, ISettings, ITicket, IUsers, IPlus, IWrench } from './icons'
+import { initLang, showDashboardEnglish } from './i18n'
+import { IBell, ICalendar, ICheckCircle, IDatabase, IFile, IGrid, IHome, IPhone, ILift, IReport, ISettings, ITicket, IUsers, IPlus, IWrench } from './icons'
 import { APP_PATH, FLOOR_ROLES, homeFor, isViewer } from './roles'
+import Brand from './Brand'
 import RoleSwitch from './RoleSwitch'
 import CommandCenter from './pages/CommandCenter'
 import LiftDetail from './pages/LiftDetail'
@@ -59,9 +60,20 @@ const OUTLET_ROUTES = ['equipment', 'assets', 'asset', 'planning', 'alerts', 'ap
 export default function App() {
   const hash = useHash()
   const me = useSession()
-  useEffect(() => { initLang(me?.id, me?.lang) }, [me?.id, me?.lang])
+  const [navOpen, setNavOpen] = useState(false)
+  useEffect(() => { setNavOpen(false) }, [hash, me?.id])
+  useEffect(() => {
+    if (!navOpen) return
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [navOpen])
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/')
   const route = parts[0] || ''
+  useEffect(() => {
+    if (route === 'login') initLang(me?.id, me?.lang)
+    else showDashboardEnglish()
+  }, [route, me?.id, me?.lang])
   const outletUser = !!me && can(me, 'workshop.read')
   const flow = usePoll<Any>(me && can(me, 'workshop.read') ? '/api/v1/flow/summary' : null, 10000)
   const tsum = usePoll<Any>(me && can(me, 'workshop.read') ? '/api/v1/tickets/summary' : null, 15000)
@@ -113,7 +125,7 @@ export default function App() {
   if (!me) return null
   if (target) return null
   const ro = !can(me, 'machine.edit')        // HO, RO, dealer and admin look at an outlet read-only
-  let title = 'Workshop · Machines'
+  let title = 'Workshop · Equipment'
   let page: React.ReactNode = <Equipment readOnly={ro} />
   if (route === 'today') {
     title = 'Today'
@@ -125,7 +137,7 @@ export default function App() {
     title = 'Escalated items'
     page = <Escalations />
   } else if (route === 'landing') {
-    title = me.role === 'dealer_admin' ? 'Dealer home' : 'Machine health across the network'
+    title = me.role === 'dealer_admin' ? 'Dealer home' : 'Equipment health across the network'
     page = me.role === 'dealer_admin' ? <DealerHome /> : <Landing />
   } else if (route === 'dealer' && parts[1]) {
     title = 'Dealer View'
@@ -140,7 +152,7 @@ export default function App() {
     title = 'Two-Post Lifts · Drill-down'
     page = <CommandCenter overview={null} />
   } else if (route === 'machine' && parts[1]) {
-    title = 'Machine'
+    title = 'Equipment'
     page = <MachineDetail id={parts[1]} />
   } else if (route === 'planning') {
     title = 'Workshop · Maintenance Due & Planning'
@@ -173,7 +185,7 @@ export default function App() {
     title = 'Settings'
     page = <Settings />
   } else if (route === 'masters') {
-    title = 'Master lists'
+    title = 'Equipment lists'
     page = <Masters tab={parts[1] || 'types'} />
   } else if (route === 'audit') {
     title = 'Audit log'
@@ -194,58 +206,60 @@ export default function App() {
   const inOutlet = viewer && ['outlet', 'equipment', 'machine', 'planning', 'monitoring', 'tickets', 'ticket', 'service'].includes(route)
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <img src="/astrikos-logo.png" alt="Astrikos" className="brand-img" />
-          <div className="brand-title">Intelligent Equipment<br />Management System</div>
-        </div>
-        <nav className="nav">
+      {navOpen && <button className="nav-scrim" aria-label="Close menu" onClick={() => setNavOpen(false)} />}
+      <aside id="sidebar" className={navOpen ? 'sidebar mobile-open' : 'sidebar'}>
+        <a className="brand" href={home}><Brand /></a>
+        <nav className="nav" onClick={() => setNavOpen(false)}>
           {viewer && <>
             <div className="nav-section">{me.role === 'dealer_admin' ? 'MY DEALERSHIP' : 'NETWORK'}</div>
-            {item('#/landing', route === 'landing' || route === 'outlet', me.role === 'dealer_admin' ? <IHome /> : <IMap />, me.role === 'dealer_admin' ? 'Dealer home' : me.role === 'regional_viewer' ? 'My region' : 'Machine health')}
+            {item('#/landing', route === 'landing' || route === 'dealer', me.role === 'dealer_admin' ? <IHome /> : <IGrid />, me.role === 'dealer_admin' ? 'Dealer home' : me.role === 'regional_viewer' ? 'My region' : 'Overview')}
             {me.role === 'dealer_admin' && item('#/escalations', route === 'escalations', <IBell />, 'Escalated items',
               esc.data?.with_you > 0 ? <span className="badge b-red">{esc.data.with_you}</span> : esc.data?.items?.length > 0 ? <span className="badge b-slate">{esc.data.items.length}</span> : null)}
             {can(me, 'reports') && item('#/reports', route === 'reports', <IReport />, 'Reports & budget')}
             {inOutlet && <>
-              <div className="nav-section">OUTLET · {me.site_name.toUpperCase()}</div>
-              {item(`#/outlet/${OUTLET}`, route === 'outlet', <IGrid />, 'Outlet overview')}
+              <div className="nav-section">OUTLET</div>
+              {item(`#/outlet/${route === 'outlet' ? parts[1] : OUTLET}`, route === 'outlet', <IGrid />, 'Outlet overview')}
             </>}
           </>}
           {!viewer && <>
-            <div className="nav-section">WORKSHOP · {me.site_name.toUpperCase()}</div>
-            {['workshop_manager', 'supervisor'].includes(me.role) && item('#/today', route === 'today', <IHome />, 'Today',
-              F?.approvals > 0 ? <span className="badge b-amber">{F.approvals}</span> : null)}
-            {item('#/equipment', ['equipment', 'assets', 'asset', 'machine'].includes(route), <IGrid />, 'Machines')}
-            {item('#/planning', route === 'planning', <ICalendar />, 'Maintenance due & planning',
-              F?.planning.overdue > 0 ? <span className="badge b-red">{F.planning.overdue}</span> : F?.planning.due_soon > 0 ? <span className="badge b-amber">{F.planning.due_soon}</span> : null)}
-            {can(me, 'alerts') && item('#/alerts', route === 'alerts', <IBell />, 'Alerts & reminders',
+            <div className="nav-section">WORKSHOP</div>
+            {['workshop_manager', 'supervisor'].includes(me.role) && item('#/today', route === 'today', <IHome />, 'Today')}
+            {item('#/equipment', ['equipment', 'assets', 'asset', 'machine'].includes(route), <IGrid />, 'Equipment')}
+            {item('#/planning', route === 'planning', <ICalendar />, 'Maintenance plan')}
+            {can(me, 'alerts') && item('#/alerts', route === 'alerts', <IBell />, 'Alerts',
               (F?.alerts.critical ?? 0) > 0 ? <span className="badge b-red">{F.alerts.critical}</span> : null)}
             {can(me, 'work.approve') && item('#/approvals', route === 'approvals', <ICheckCircle />, 'Approvals',
               F?.approvals > 0 ? <span className="badge b-amber">{F.approvals}</span> : null)}
-            {item('#/service', route === 'service', <IWrench />, 'Maintenance completion',
-              F && F.completion.breakdowns + F.completion.planned > 0 ? <span className="badge b-slate">{F.completion.breakdowns + F.completion.planned}</span> : null)}
-            {item('#/monitoring', route === 'monitoring', <ILift />, 'Lift monitoring', F?.register.lifts_down > 0 ? <span className="badge b-red">{F.register.lifts_down} not working</span> : null)}
-            {item('#/tickets', route === 'tickets' || route === 'ticket', <ITicket />, 'Breakdown tickets', tsum.data?.open > 0 ? <span className="badge b-red">{tsum.data.open}</span> : null)}
+            {item('#/service', route === 'service', <IWrench />, 'Service records')}
+            {item('#/monitoring', route === 'monitoring', <ILift />, 'Lift monitoring', F?.register.lifts_down > 0 ? <span className="badge b-red">{F.register.lifts_down}</span> : null)}
+            {item('#/tickets', route === 'tickets' || route === 'ticket', <ITicket />, 'Breakdowns', tsum.data?.open > 0 ? <span className="badge b-red">{tsum.data.open}</span> : null)}
             {can(me, 'vendors.read') && item('#/vendors', route === 'vendors', <IUsers />, 'Vendors & SLA')}
           </>}
           {(can(me, 'settings.write') || can(me, 'users.invite') || can(me, 'master.edit') || can(me, 'floor') || (!viewer && can(me, 'reports'))) && <div className="nav-section">MANAGE</div>}
           {!viewer && can(me, 'reports') && item('#/reports', route === 'reports', <IReport />, 'Reports & budget')}
           {can(me, 'settings.write') && item('#/settings', route === 'settings', <ISettings />, 'Settings')}
-          {can(me, 'master.edit') && item('#/masters', route === 'masters', <IDatabase />, 'Master lists')}
+          {can(me, 'master.edit') && item('#/masters', route === 'masters', <IDatabase />, 'Equipment lists')}
           {can(me, 'audit.read') && item('#/audit', route === 'audit', <IFile />, 'Audit log')}
           {can(me, 'users.invite') && item('#/users', route === 'users', <IUsers />, 'Users')}
-          {can(me, 'master.edit') && item('#/onboarding/1', route === 'onboarding', <IPlus />, 'Dealer onboarding', <span className="badge b-slate" title="Proposed workflow">PROPOSED</span>)}
-          {can(me, 'floor') && item(APP_PATH, false, <IWrench />, 'Phone app (/app)')}
+          {can(me, 'master.edit') && item('#/onboarding/1', route === 'onboarding', <IPlus />, 'Onboarding', <span className="badge b-slate" title="Proposed workflow">Draft</span>)}
+          {can(me, 'floor') && item(APP_PATH, false, <IPhone />, 'Phone app')}
         </nav>
+        <div className="side-foot">Powered by <img src="/astrikos-logo.png" alt="Astrikos" /></div>
       </aside>
       <div className="main">
         <header className="topbar">
-          <h1>{inOutlet && route !== 'outlet' ? <><a href={`#/outlet/${OUTLET}`} className="crumb-link">{me.site_name}</a> · </> : null}{title}</h1>
-          <span className="demo-pill" title="Demo environment: seeded and simulated data for the pitch, not from a real workshop">Demo environment</span>
+          <button className="nav-toggle" onClick={() => setNavOpen(!navOpen)} aria-controls="sidebar" aria-expanded={navOpen} aria-label="Open menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path d="M3 5h18M3 12h18M3 19h18" /></svg>
+          </button>
+          <h1 className="workspace-name"><IMap size={18} />
+            {inOutlet && route !== 'outlet' ? <a href={`#/outlet/${OUTLET}`} className="crumb-link">Outlet overview</a>
+              : viewer ? (me.role === 'dealer_admin' ? 'Dealer network' : me.role === 'regional_viewer' ? 'Regional office' : 'All India') : 'Workshop'}
+          </h1>
           <div className="spacer" />
+          <span className="demo-pill" title="Simulated workshop data">Demo</span>
           <RoleSwitch />
         </header>
-        <FlowCtx.Provider value={F}><main className="content">{page}</main></FlowCtx.Provider>
+        <FlowCtx.Provider value={F}><main className="content" data-route={route} aria-label={title} key={me.id}>{page}</main></FlowCtx.Provider>
       </div>
     </div>
   )

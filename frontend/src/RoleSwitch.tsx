@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react'
 import { getJSON, postJSON, type Any } from './api'
 import { clearSession, getToken, setSession, useSession, type Me, type RoleKey } from './auth'
 import { apiUrl } from './config'
-import { initLang } from './i18n'
 import { ILogout } from './icons'
 import { ROLE_LOOK } from './pages/Login'
 import { go, ROLE_LABEL, ROLE_ORDER, startFor } from './roles'
@@ -36,7 +35,6 @@ export default function RoleSwitch() {
       const old = getToken()
       if (old && old !== r.token) fetch(apiUrl('/api/v1/auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${old}` } }).catch(() => undefined)
       setSession(r.token, r.user)
-      initLang(r.user.id, r.user.lang)
       setOpen(false)
       go(startFor(r.user))
     } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
@@ -50,8 +48,8 @@ export default function RoleSwitch() {
   return (
     <div className="role-switch" ref={box}>
       <button className="role-switch-btn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Switch role">
-        <span className="lg-avatar" style={{ background: look.color }}><Icon size={17} /></span>
-        <span><b>{ROLE_LABEL[me.role]}</b><small>{me.person || me.name} · {look.scope}</small></span>
+        <span className="lg-avatar"><Icon size={17} /></span>
+        <span><b>{ROLE_LABEL[me.role]}</b><small>{me.person || me.name}</small></span>
         <span className="chev" aria-hidden>▾</span>
       </button>
       {open && (
@@ -64,13 +62,13 @@ export default function RoleSwitch() {
             return (
               <button key={a.id} role="menuitem" className={`lg-role ${a.id === me.id ? 'on' : ''}`} disabled={!!busy} onClick={() => switchTo(a)}>
                 <span className="lg-avatar" style={{ background: l.color }}><I size={16} /></span>
-                <span className="lg-role-text"><b>{ROLE_LABEL[a.role as RoleKey]}</b><span>{a.person} · {l.scope}</span></span>
+                <span className="lg-role-text"><b>{ROLE_LABEL[a.role as RoleKey]}</b><span>{a.person}</span></span>
                 <span className="lg-go">{busy === a.id ? '…' : a.id === me.id ? '✓' : '→'}</span>
               </button>)
           })}
           {err && <div className="lg-error" style={{ margin: 4 }}>{err}</div>}
           <div className="role-menu-foot">
-            <a className="btn btn-sm" href="/app/" title="The shop-floor phone app">Phone app (/app)</a>
+            <a className="btn btn-sm" href="/app/" title="The shop-floor phone app">Phone app</a>
             <button className="btn btn-sm" onClick={signOut}><ILogout size={14} /> Sign out</button>
           </div>
         </div>

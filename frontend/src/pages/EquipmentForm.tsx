@@ -11,7 +11,7 @@ import { QrScanner } from './floor/kit'
 
 export const addDays = (iso: string, n: number) => tsToIso(isoToTs(iso) + n * 86400)
 const IMPORTANCE = ['Normal', 'Very important']
-const DEACTIVATE_REASONS = ['Sold', 'Scrapped', 'Replaced by a new machine', 'Moved to another outlet', 'Registered by mistake', 'Other']
+const DEACTIVATE_REASONS = ['Sold', 'Scrapped', 'Replaced by new equipment', 'Moved to another outlet', 'Registered by mistake', 'Other']
 
 interface PlanRow { task: string; every_days: number; remind_days: number; due: string; vendor_id: string }
 
@@ -24,7 +24,7 @@ export function QrBlock({ id, tag }: { id: string; tag: string }) {
       <div className="qr-box" dangerouslySetInnerHTML={{ __html: svg }} style={{ width: 112, height: 112, flexShrink: 0 }} />
       <div>
         <div className="card-title">QR sticker {tag}</div>
-        <div className="card-sub" style={{ marginTop: 4, lineHeight: 1.5 }}>Print it and fix it on the machine. Scanning it in the shop-floor app opens this machine for "Machine not working" or "Work done".</div>
+        <div className="card-sub" style={{ marginTop: 4, lineHeight: 1.5 }}>Attach this label to the equipment. Scan it to report a breakdown or log service.</div>
       </div>
     </div>
   )
@@ -49,7 +49,7 @@ interface Form { name: string; make: string; model: string; serial: string; bay_
 function StickerField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [scan, setScan] = useState(false)
   return (
-    <div className="field"><label>QR sticker (scan the sticker on the machine)</label>
+    <div className="field"><label>QR sticker (scan the sticker on the equipment)</label>
       {scan ? <div style={{ maxWidth: 360 }}><QrScanner onCode={(c) => { onChange(c.replace(/^.*\//, '').slice(0, 40)); setScan(false) }} />
         <button type="button" className="btn btn-sm" onClick={() => setScan(false)}>Cancel scan</button></div> : (
         <div style={{ display: 'flex', gap: 6 }}>
@@ -66,7 +66,7 @@ function Fields({ f, set, lift, bays }: { f: Form; set: (k: keyof Form, v: strin
   )
   return (
     <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-      {!lift && inp('name', 'Machine name *', { placeholder: 'e.g. Tyre Changer', maxLength: 120 })}
+      {!lift && inp('name', 'Equipment name *', { placeholder: 'e.g. Tyre Changer', maxLength: 120 })}
       {inp('make', 'Make', { maxLength: 80 })}
       {inp('model', 'Model', { maxLength: 80 })}
       {inp('serial', 'Serial number', { maxLength: 60 })}
@@ -80,7 +80,7 @@ function Fields({ f, set, lift, bays }: { f: Form; set: (k: keyof Form, v: strin
       {inp('purchase_date', 'Purchase date (manager can fill later)', { type: 'date', max: todayISO() })}
       {inp('purchase_cost', 'Purchase cost (₹)', { type: 'number', min: 0 })}
       <StickerField value={f.asset_tag} onChange={(v) => set('asset_tag', v)} />
-      <div className="field"><label>How important?</label>
+      <div className="field"><label>Priority?</label>
         <div className="choice">{IMPORTANCE.map((c) => <button type="button" key={c} className={f.criticality === c ? 'on' : ''} onClick={() => set('criticality', c)}>{c}</button>)}</div></div>
       {!lift && inp('qty', 'Quantity (identical units)', { type: 'number', min: 1, max: 999 })}
       <div className="field" style={{ gridColumn: '1 / -1' }}><label>Notes</label>
@@ -100,9 +100,9 @@ function AskType({ onClose }: { onClose: () => void }) {
   return (
     <div className="ask-type">
       {done ? <div className="tone-good"><b>Request sent.</b> The Network Admin will approve or reject it; the type appears in this list once approved.</div> : <>
-        <div className="card-title">Ask to add a new machine type</div>
+        <div className="card-title">Request a new equipment type</div>
         <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <input placeholder="Machine (e.g. Brake tester)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <input placeholder="Equipment (e.g. Brake tester)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <input placeholder="Category (optional)" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} />
           <input placeholder="Why the workshop needs it (optional)" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} style={{ gridColumn: '1 / -1' }} />
         </div>
@@ -150,12 +150,12 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
   }
   if (created) {
     return (
-      <Modal title="Machine added" sub={`${created.name} · ${created.id}`} onClose={onClose}
+      <Modal title="Equipment added" sub={`${created.name} · ${created.id}`} onClose={onClose}
         footer={<><button className="btn" onClick={() => { setCreated(null); setType(null); setStep(1); setF(emptyForm()); setPlan([]) }}>Add another</button>
           <button className="btn btn-primary" onClick={onClose}>Done</button></>}>
         <div style={{ textAlign: 'center' }}>
           <div className="tone-good"><ICheckCircle size={44} /></div>
-          <div style={{ fontWeight: 700, fontSize: 15 }}>Added to the machine register</div>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>Added to the equipment register</div>
           <div className="card-sub" style={{ marginTop: 4 }}>{created.plan.count} planned job{created.plan.count === 1 ? '' : 's'} created: reminders start before the first due date.</div>
         </div>
         <QrBlock id={created.id} tag={created.asset_tag} />
@@ -169,13 +169,13 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
   const canNext2 = f.name.trim().length > 0 && !!f.bay_id
   const groups = [...new Set<string>((allowed?.types ?? []).map((t: Any) => t.category as string))]
   return (
-    <Modal wide title="Add machine" sub={allowed ? `Only the types allowed for this outlet's format: ${allowed.format?.name ?? ''}` : 'Loading the master list…'} onClose={onClose}
+    <Modal wide title="Add equipment" sub={allowed ? `Only the types allowed for this outlet's format: ${allowed.format?.name ?? ''}` : 'Loading the master list…'} onClose={onClose}
       footer={<>
         {step > 1 && <button className="btn" onClick={() => setStep(step - 1)}>Back</button>}
         <span style={{ flex: 1 }} />
         <button className="btn" onClick={onClose}>Cancel</button>
         {step === 2 && <button className="btn btn-primary" disabled={!canNext2} title={!f.bay_id ? 'Choose the bay' : ''} onClick={() => setStep(3)}>Next: maintenance plan</button>}
-        {step === 3 && <button className="btn btn-primary" disabled={busy || !canNext2} onClick={submit}>{busy ? 'Saving…' : 'Add machine'}</button>}
+        {step === 3 && <button className="btn btn-primary" disabled={busy || !canNext2} onClick={submit}>{busy ? 'Saving…' : 'Add equipment'}</button>}
       </>}>
       {stepper}
       {step === 1 && (
@@ -192,7 +192,7 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
               </div>
             </div>))}
           {can(me, 'machine.request_type') && (ask ? <AskType onClose={() => setAsk(false)} />
-            : <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setAsk(true)}>Not in the list? Ask to add a new machine type</button>)}
+            : <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setAsk(true)}>Request a new equipment type</button>)}
         </>
       )}
       {step === 2 && type && (
@@ -223,7 +223,7 @@ export function RegisterEquipmentModal({ onClose, onDone }: { onClose: () => voi
             </table>
           </div>
           <div><button type="button" className="btn btn-sm" onClick={() => setPlan([...plan, { task: '', every_days: 90, remind_days: 7, due: addDays(todayISO(), 90), vendor_id: '' }])}>＋ Add job</button></div>
-          {!plan.length && <div className="hint tone-warn">No planned job: this machine will never show up in maintenance due.</div>}
+          {!plan.length && <div className="hint tone-warn">No planned job: this equipment will never show up in maintenance due.</div>}
           {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}
         </>
       )}
@@ -267,22 +267,22 @@ export function EditEquipmentModal({ item, onClose, onDone }: { item: Any; onClo
         <>
           {lift && <div className="hint">Two-post lift: the name and bay come from the workshop bay layout. Its maintenance jobs are edited under <a href="#/planning">Maintenance due &amp; planning</a>.</div>}
           <Fields f={f} set={set} lift={lift} bays={bays} />
-          <div className="hint">Every change is recorded in the machine's activity history.</div>
+          <div className="hint">Every change is recorded in the equipment's activity history.</div>
         </>
       )}
       {tab === 'qr' && <QrBlock id={item.id} tag={item.asset_tag} />}
       {tab === 'remove' && (item.retired ? (
         <>
-          <div className="hint">This machine was deactivated{item.retired_reason ? `: ${item.retired_reason}` : ''}. Restoring puts it back in the register and in maintenance due.</div>
-          <div><button className="btn btn-primary" disabled={busy} onClick={() => run(() => patchJSON(`/api/v1/equipment/${item.id}`, { retired: false }))}>Restore machine</button></div>
+          <div className="hint">This equipment was deactivated{item.retired_reason ? `: ${item.retired_reason}` : ''}. Restoring puts it back in the register and in maintenance due.</div>
+          <div><button className="btn btn-primary" disabled={busy} onClick={() => run(() => patchJSON(`/api/v1/equipment/${item.id}`, { retired: false }))}>Restore equipment</button></div>
         </>
       ) : (
         <>
-          <div className="hint">Deactivate when the machine is sold, scrapped or replaced. Nothing is deleted: its history, documents and reports stay on record.</div>
+          <div className="hint">Deactivate when the equipment is sold, scrapped or replaced. Nothing is deleted: its history, documents and reports stay on record.</div>
           <div className="field"><label>Reason</label>
             <div className="choice" style={{ flexWrap: 'wrap' }}>{DEACTIVATE_REASONS.map((r) => <button type="button" key={r} className={reason === r ? 'on' : ''} onClick={() => setReason(r)}>{r}</button>)}</div></div>
           <div><button className="btn" style={{ color: 'var(--red)', borderColor: '#f0b4ae' }} disabled={busy || !reason}
-            onClick={() => { if (confirm(`Deactivate ${item.name}? Its history is kept.`)) run(() => postJSON(`/api/v1/equipment/${item.id}/retire`, { reason })) }}>Deactivate machine</button></div>
+            onClick={() => { if (confirm(`Deactivate ${item.name}? Its history is kept.`)) run(() => postJSON(`/api/v1/equipment/${item.id}/retire`, { reason })) }}>Deactivate equipment</button></div>
         </>
       ))}
       {err && <div className="tone-bad" style={{ fontWeight: 600 }}>{err}</div>}

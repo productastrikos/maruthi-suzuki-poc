@@ -1,8 +1,8 @@
-// Machine Care service worker (phone app at /app/): makes the app installable and keeps the app shell available offline.
+// IEMS service worker (phone app at /app/): makes the app installable and keeps the app shell available offline.
 // It lives at /app-sw.js, NOT under /app/: a real /app/ folder in dist makes `serve -s` list that folder instead of
 // answering /app/ with index.html (the bug that broke /app on the server). Registered with scope /app/ from src/main.tsx.
 // API calls always go to the network (never cached): data must be current and scoped to the signed-in user.
-const CACHE = 'machine-care-app-v2'
+const CACHE = 'iems-app-v3'
 const SHELL = ['/app/', '/machine-care.webmanifest', '/icons/machine-care-192.png', '/icons/machine-care-512.png']
 
 self.addEventListener('install', (e) => {
