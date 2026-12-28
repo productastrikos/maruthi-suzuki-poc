@@ -512,7 +512,7 @@ def get_ticket(ticket_id: str):
     return t
 
 
-@app.post("/api/v1/tickets", tags=["Maintenance"], status_code=201, summary="Machine not working: report a breakdown (photo / voice note optional)")
+@app.post("/api/v1/tickets", tags=["Maintenance"], status_code=201, summary="Report an equipment breakdown (photo / voice note optional)")
 def create_ticket(request: Request, body: dict = Body(...)):
     u = who(request)
     if not body.get("asset_id"):
@@ -522,7 +522,7 @@ def create_ticket(request: Request, body: dict = Body(...)):
     if open_t and not body.get("new_ticket"):
         # one problem, one ticket: the phone asks "Add to the open ticket?" (POST /tickets/{id}/report) or sends new_ticket=true
         from .workflow import PROBLEM_KEY
-        return JSONResponse({"detail": f"This machine already has an open ticket ({open_t['id']}: {open_t['title']})",
+        return JSONResponse({"detail": f"This equipment already has an open ticket ({open_t['id']}: {open_t['title']})",
                              "open_ticket": {**open_t, "problem_key": PROBLEM_KEY.get(open_t["title"])}}, status_code=409)
     try:
         files = planner._check_docs(body.pop("proofs", None))
@@ -633,8 +633,8 @@ def register_equipment(request: Request, body: dict = Body(...)):
     allowed = {t["type_code"]: t for t in ctx.masters.allowed_types(PILOT_OUTLET)["types"]}
     if tc not in allowed:
         t = ctx.masters.type_by_code(tc or "")
-        raise HTTPException(422, "This machine type is retired and cannot be added" if t and t["retired"] else
-                            "This machine type is not allowed for this outlet's format. Use 'Ask to add a new machine type'.")
+        raise HTTPException(422, "This equipment type is retired and cannot be added" if t and t["retired"] else
+                            "This equipment type is not allowed for this outlet's format. Use 'Request a new equipment type'.")
     t = allowed[tc]            # types uploaded by the network team have no icon yet: their code stands in for it
     body = {**body, "type_code": tc, "cat_id": body.get("cat_id") or t["icon"] or tc.lower()[:30], "category": body.get("category") or t["category"],
             "group": body.get("group") or ("Vehicle lifts" if t["category"] == "Vehicle lift" else "Workshop machinery"),

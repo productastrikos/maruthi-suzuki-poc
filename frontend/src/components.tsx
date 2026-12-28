@@ -13,14 +13,14 @@ export function KpiCard(props: {
     <div className="card kpi">
       <div className="kpi-top"><span className="ico">{props.icon}</span>{props.title}<span className="delta">{props.delta}</span></div>
       <div className="kpi-value">{props.value}{props.unit && <small>{props.unit}</small>}</div>
-      <div className="kpi-foot">
-        <span className={`tone-${props.status.tone}`}>● {props.status.text}</span>
-        {props.link && <a href={props.link}>VIEW →</a>}
-      </div>
+      {props.link && <a className="metric-link" href={props.link} aria-label={'View ' + props.title}>↗</a>}
       {props.subs.length > 0 && (
         <details className="kpi-more">
-          <summary>Details</summary>
+          <summary>{props.status.tone === 'bad' || props.status.tone === 'warn'
+            ? <span className={'tone-' + props.status.tone}>{props.status.text.toLowerCase()}</span>
+            : 'Details'}</summary>
           <div className="kpi-subs">
+            {props.status.tone === 'good' && <span className="tone-good">{props.status.text}</span>}
             {props.subs.map((s) => (
               <div key={s.lbl}><div className="lbl">{s.lbl}</div><div className="val">{s.val}</div></div>
             ))}

@@ -3,7 +3,7 @@
 // Both share the sign-in session (same site), so a technician signed in on the dashboard opens /app directly.
 import { useEffect, useState } from 'react'
 import { can, clearSession, useSession } from './auth'
-import { initLang } from './i18n'
+import { initLang, useLang, t, tk } from './i18n'
 import { IGrid, ILogout } from './icons'
 import Login from './pages/Login'
 import FloorApp from './pages/floor/FloorApp'
@@ -20,6 +20,7 @@ function useHash() {
 }
 
 export default function MobileApp() {
+  const lang = useLang()
   const hash = useHash()
   const me = useSession()
   useEffect(() => { initLang(me?.id, me?.lang) }, [me?.id, me?.lang])
@@ -32,11 +33,11 @@ export default function MobileApp() {
   if (qr) return null
   if (!can(me, 'floor')) {
     return (
-      <div className="fl-app"><div className="fl-stage"><div className="fl-col" style={{ padding: 24, justifyContent: 'center', gap: 14 }}>
-        <h2 style={{ margin: 0 }}>The phone app is for workshop staff</h2>
-        <p className="card-sub" style={{ fontSize: 15 }}>You are signed in as {ROLE_LABEL[me.role]} ({me.person || me.name}). Your view is the dashboard.</p>
-        <a className="fl-btn primary full" href={`${DASHBOARD_PATH}${homeFor(me)}`}><IGrid size={20} /> Open the dashboard</a>
-        <button className="fl-btn full" onClick={() => { clearSession(); window.location.hash = '#/login' }}><ILogout size={20} /> Switch account</button>
+      <div className="fl-app" lang={lang}><div className="fl-stage"><div className="fl-col" style={{ padding: 24, justifyContent: 'center', gap: 14 }}>
+        <h2 style={{ margin: 0 }}>{t('login.staff')}</h2>
+        <p className="card-sub" style={{ fontSize: 15 }}>{t('login.viewer', { role: tk('role.' + me.role, ROLE_LABEL[me.role]), name: me.person || me.name })}</p>
+        <a className="fl-btn primary full" href={`${DASHBOARD_PATH}${homeFor(me)}`}><IGrid size={20} /> {t('login.open')}</a>
+        <button className="fl-btn full" onClick={() => { clearSession(); window.location.hash = '#/login' }}><ILogout size={20} /> {t('btn.switchAccount')}</button>
       </div></div></div>
     )
   }

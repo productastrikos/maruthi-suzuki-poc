@@ -5,7 +5,7 @@ import { apiUrl } from './config'
 
 export interface Me {
   id: string; name: string; person?: string; role: RoleKey; role_label: string; scope_type: string; scope_ref: string | null
-  outlet: string | null; tech_id?: string | null; lang: 'en' | 'hi' | 'kn'; perms: string[]; invites: string[]; site_name: string
+  outlet: string | null; tech_id?: string | null; lang: 'en' | 'hi'; perms: string[]; invites: string[]; site_name: string
 }
 export type RoleKey = 'network_admin' | 'ho_viewer' | 'regional_viewer' | 'dealer_admin' | 'workshop_manager' | 'supervisor' | 'technician'
 

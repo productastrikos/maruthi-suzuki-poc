@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { usePoll, type Any } from '../api'
 import { dateIST, inr, num } from '../format'
 import { Modal } from '../maint'
-import { IMail, IMsg, IPhone } from '../icons'
 
 const pctTone = (p: number | null) => (p == null ? '' : p >= 90 ? 'tone-good' : p >= 70 ? 'tone-warn' : 'tone-bad')
 
@@ -17,12 +16,23 @@ function ContactCard({ v, onClose }: { v: Any; onClose: () => void }) {
         <span className="k">Resolution SLA</span><span>{v.resolution_sla_h} h</span>
         <span className="k">City</span><span>{v.city}</span>
       </div>
-      <div className="hint">To message the vendor about a specific breakdown, open the ticket and use “Contact vendor” so the message is logged against it.</div>
-      <div style={{ display: 'flex', gap: 8, paddingBottom: 8 }}>
-        <span className="btn" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPhone size={14} /> {v.phone}</span>
-        <span className="btn" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IMsg size={14} /> WhatsApp</span>
-        <span className="btn" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IMail size={14} /> Email on file</span>
-      </div>
+      <div className="vendor-card vendor-info"><h3>Performance & contracts</h3><div className="score">
+              <div><div className="l">Tickets</div><div className="v">{v.tickets_180d}{v.open_tickets ? <span className="tone-bad" style={{ fontSize: 11 }}> · {v.open_tickets} open</span> : ''}</div></div>
+              <div><div className="l">Avg response</div><div className="v">{v.avg_response_h != null ? `${num(v.avg_response_h, 1)} h` : '–'}</div></div>
+              <div><div className="l">Response SLA</div><div className={`v ${pctTone(v.response_sla_pct)}`}>{v.response_sla_pct != null ? `${v.response_sla_pct}%` : '–'}</div></div>
+              <div><div className="l">Fix SLA</div><div className={`v ${pctTone(v.resolution_sla_pct)}`}>{v.resolution_sla_pct != null ? `${v.resolution_sla_pct}%` : '–'}</div></div>
+            </div>
+                        {v.contracts.length > 0 ? (
+              <div style={{ fontSize: 12 }}>
+                {v.contracts.map((c: Any) => (
+                  <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6 }}>
+                    <span>{c.asset_name} <span className="mono card-sub">{c.id}</span></span>
+                    <span className={c.status === 'lapsed' ? 'tone-bad' : ''}>{c.status === 'lapsed' ? 'Lapsed' : `till ${dateIST(c.end_ts)}`} · {inr(c.value)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="card-sub">No active contract – billed per visit</div>}
+            </div>
     </Modal>
   )
 }
@@ -39,7 +49,7 @@ export default function Vendors() {
       <div className="page-head">
         <div>
           <h2>Vendors &amp; SLA</h2>
-          <div className="sub">Maintenance partners and in-house team · SLA measured on every ticket over the last 180 days · use for AMC negotiation</div>
+          <div className="sub">Service performance over the last 180 days</div>
         </div>
       </div>
       <div className="grid vendor-grid" style={{ marginBottom: 14 }}>
@@ -50,31 +60,16 @@ export default function Vendors() {
                 <div className="card-title">{v.name}</div>
                 <div className="card-sub">{v.category}</div>
               </div>
-              <span className={`badge ${v.engagement.startsWith('AMC') || v.engagement.startsWith('Calibration') ? 'b-blue' : 'b-slate'}`}>{v.engagement.toUpperCase()}</span>
-            </div>
-            <div style={{ fontSize: 12.5 }}><b>{v.contact}</b> · {v.role} · <span className="mono">{v.phone}</span></div>
-            <div className="score">
-              <div><div className="l">Tickets</div><div className="v">{v.tickets_180d}{v.open_tickets ? <span className="tone-bad" style={{ fontSize: 11 }}> · {v.open_tickets} open</span> : ''}</div></div>
-              <div><div className="l">Avg response</div><div className="v">{v.avg_response_h != null ? `${num(v.avg_response_h, 1)} h` : '–'}</div></div>
-              <div><div className="l">Response SLA</div><div className={`v ${pctTone(v.response_sla_pct)}`}>{v.response_sla_pct != null ? `${v.response_sla_pct}%` : '–'}</div></div>
-              <div><div className="l">Fix SLA</div><div className={`v ${pctTone(v.resolution_sla_pct)}`}>{v.resolution_sla_pct != null ? `${v.resolution_sla_pct}%` : '–'}</div></div>
-            </div>
-            <div className="card-sub">SLA: response {v.response_sla_h} h · resolution {v.resolution_sla_h} h</div>
-            {v.contracts.length > 0 ? (
-              <div style={{ fontSize: 12 }}>
-                {v.contracts.map((c: Any) => (
-                  <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6 }}>
-                    <span>{c.asset_name} <span className="mono card-sub">{c.id}</span></span>
-                    <span className={c.status === 'lapsed' ? 'tone-bad' : ''}>{c.status === 'lapsed' ? 'Lapsed' : `till ${dateIST(c.end_ts)}`} · {inr(c.value)}</span>
-                  </div>
-                ))}
               </div>
-            ) : <div className="card-sub">No active contract – billed per visit</div>}
-            <button className="btn" onClick={() => setSel(v)}>Contact details</button>
+            <div className="vendor-performance">
+              <span>{v.tickets_180d} tickets</span>
+              <b className={pctTone(v.resolution_sla_pct)}>{v.resolution_sla_pct == null ? 'No repair data' : v.resolution_sla_pct + '% fixed on time'}</b>
+            </div>
+            <button className="btn" onClick={() => setSel(v)}>Contact & contracts</button>
           </div>
         ))}
       </div>
-      <div className="card">
+      <details className="card team-performance"><summary>In-house team performance</summary>
         <div className="card-head"><div><div className="card-title">In-house Team</div><div className="card-sub">First responders · targets: response 1 h, fix 8 h</div></div></div>
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table className="t">
@@ -92,7 +87,7 @@ export default function Vendors() {
             </tbody>
           </table>
         </div>
-      </div>
+      </details>
       {sel && <ContactCard v={sel} onClose={() => setSel(null)} />}
     </>
   )

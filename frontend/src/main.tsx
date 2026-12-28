@@ -6,6 +6,9 @@ import '@fontsource/inter/600.css'
 import '@fontsource/inter/700.css'
 import '@fontsource/inter/800.css'
 import './styles.css'
+import './dashboard.css'
+import './workshop.css'
+import './focus.css'
 import App from './App.tsx'
 
 // One page for both: /app… is the shop-floor phone app, everything else the dashboard. Assets are absolute (/assets/…), so
@@ -16,7 +19,7 @@ const IS_APP = /^\/app(\/|$)/.test(window.location.pathname)
 const MobileApp = lazy(() => import('./MobileApp'))
 
 if (IS_APP) {
-  document.title = 'Machine Care · Astrikos'
+  document.title = 'Intelligent Equipment Monitoring System · Astrikos'
   const link = document.createElement('link')                 // the installable phone app (PWA) and its icon
   link.rel = 'manifest'
   link.href = '/machine-care.webmanifest'

@@ -254,7 +254,7 @@ class CMMS:
             if not t["responded_at"]:
                 sets["responded_at"] = now
             sets["closed_at"] = now
-            text = "Closed after verification – machine back in use"
+            text = "Closed after verification – equipment back in service"
         elif status == "assigned":
             text = "Re-opened"
             sets["resolved_at"] = None

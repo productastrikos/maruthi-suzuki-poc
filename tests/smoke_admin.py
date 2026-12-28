@@ -110,7 +110,7 @@ with TestClient(appmod.app) as c:
     check(res["state"] == "ready" and res["diff"]["types"]["added"] == ["AC-RR"] and not res["diff"]["types"]["retired"]
           and not res["diff"]["types"]["changed"], "preview: exactly 1 added type, nothing changed or retired")
     check(any("AC-RR / NEXA_RURAL" in x and "Mandatory:1" in x for x in res["diff"]["applicability"]), "preview: mandatory for NEXA rural")
-    check(res["type_names"].get("AC-RR", "").startswith("AC refrigerant") and res["format_names"].get("NEXA_RURAL") == "NEXA rural (compact)"
+    check(res["type_names"].get("AC-RR", "").startswith("AC refrigerant") and res["format_names"].get("NEXA_RURAL") == "NEXA Rural"
           and len(res["added_types"]) == 1 and len(res["added_types"][0]["tasks"]) == 2, "preview carries names, tasks and rules")
     v = c.post(f"/api/v1/master/uploads/{res['id']}/publish", headers=N, json={"notes": "Prepared version 2"}).json()
     check(v["id"] == 2, "published as version 2")

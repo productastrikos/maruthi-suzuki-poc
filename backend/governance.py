@@ -2,10 +2,10 @@
 import sqlite3
 
 from .auth import SCHEMA as AUTH_SCHEMA, seed_users
-from .masters import SCHEMA as MASTER_SCHEMA, seed_masters
+from .masters import BAY_TYPES, FORMATS, SCHEMA as MASTER_SCHEMA, seed_masters
 from .workflow import WO_SCHEMA, plan_meta
 
-COLUMNS = (("audit_log", (("source", "TEXT"),)), ("proofs", (("captured_in_app", "INTEGER"), ("valid_until", "REAL"))), ("users", (("username", "TEXT"),)),
+COLUMNS = (("machine_types", (("per_bay", "REAL"), ("per_load", "REAL"))), ("audit_log", (("source", "TEXT"),)), ("proofs", (("captured_in_app", "INTEGER"), ("valid_until", "REAL"))), ("users", (("username", "TEXT"),)),
            ("service_plans", (("task_type", "TEXT"), ("evidence", "TEXT"))))
 
 
@@ -16,6 +16,30 @@ def ensure_schema(db):
         for col, ddl in cols:
             if col not in have:
                 db.x(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+    db.x("UPDATE users SET lang='en' WHERE lang='kn'")
+    update_equipment_defaults(db)
+
+
+def update_equipment_defaults(db):
+    """Upgrade the current demo list once. Keep old versions, outlet codes and custom names."""
+    v = db.one("SELECT MAX(id) v FROM master_versions")["v"]
+    if not v or db.one("SELECT 1 FROM meta WHERE key='equipment_defaults_v2'"):
+        return
+    legacy = {"EXT": "Extension workshop", "RURAL": "Rural outlet / MSSSP", "NEXA_RURAL": "NEXA rural (compact)"}
+    for code, name, note in FORMATS:
+        if code in legacy:
+            db.x("UPDATE outlet_formats SET name=?, note=CASE WHEN note='Meaning to confirm with MSIL' THEN '' ELSE note END "
+                 "WHERE version_id=? AND code=? AND name=?", (name, v, code, legacy[code]))
+        if code == "MSSSP":
+            db.x("INSERT OR IGNORE INTO outlet_formats(code,version_id,name,note) VALUES(?,?,?,?)", (code, v, name, note))
+            db.x("INSERT OR IGNORE INTO applicability SELECT type_code, ?, version_id, 'N/A', 0 FROM machine_types WHERE version_id=?", (code, v))
+    for code, name in BAY_TYPES:
+        if code in ("ELEC", "TWO_TECH"):
+            db.x("INSERT OR IGNORE INTO bay_types(code,version_id,name) VALUES(?,?,?)", (code, v, name))
+    db.x("UPDATE task_templates SET task_type='Part replacement' WHERE version_id=? AND type_code='COMP' "
+         "AND task_name='Oil, oil filter and separator change' AND task_type='Preventive'", (v,))
+    db.x("INSERT OR IGNORE INTO meta(key,value) VALUES('equipment_defaults_v2','1')")
 
 
 def seed_governance(db, now):

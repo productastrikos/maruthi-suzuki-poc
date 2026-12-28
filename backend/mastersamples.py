@@ -3,10 +3,10 @@
 Each sample is the CURRENT master (so outlet and format codes always match) with one clear, visible change. After publishing,
 the add-machine screens (desktop and phone) offer only the types the outlet's format allows, and the server refuses others.
 
-  1  New machines for main workshops ... adds AC recharge machine, headlight tester and brake tester; the first two are
+  1  New equipment for main workshops ... adds AC recharge machine, headlight tester and brake tester; the first two are
                                          mandatory for ARENA and NEXA, so the pilot outlet shows them as missing
   2  Tighter list for compact formats .. retires the scissor lift, nitrogen inflator no longer allowed in ARENA workshops,
-                                         wheel aligner becomes mandatory for extension workshops
+                                         wheel aligner becomes mandatory for E - Workshop
   3  Bodyshop list ..................... adds spray booth, dent puller and paint-mixing scale for bodyshop formats
 """
 from .xlsx import read_xlsx, write_xlsx
@@ -14,10 +14,10 @@ from .xlsx import read_xlsx, write_xlsx
 M = "Mandatory"
 
 SAMPLES = {
-    1: {"file": "equipment-list-1-new-machines-main-workshops.xlsx", "title": "New machines for main workshops",
-        "what": "Adds 3 machine types. AC recharge machine and headlight tester become mandatory for ARENA and NEXA workshops "
+    1: {"file": "equipment-list-1-new-machines-main-workshops.xlsx", "title": "New equipment for main workshops",
+        "what": "Adds 3 equipment types. AC recharge equipment and headlight tester become mandatory for ARENA and NEXA workshops "
                 "(the pilot outlet will show them as missing until registered); brake tester is optional.",
-        "types": [["AC-RR", "Air conditioning", "AC refrigerant recovery & recharge machine", "R134a|R1234yf", "Normal", "Yes", "No"],
+        "types": [["AC-RR", "Air conditioning", "AC refrigerant recovery & recharge unit", "R134a|R1234yf", "Normal", "Yes", "No"],
                   ["HLT", "Electrical", "Headlight aligner / tester", "Camera|Optical", "Normal", "Yes", "No"],
                   ["BRK-T", "Testing", "Brake tester (roller)", "2-wheel|4-wheel", "Very important", "Yes", "No"]],
         "tasks": [["AC-RR", "Leak test, hoses and recovery filter check", "Inspection", "Monthly", "3", "In-house", "Photo+Checklist"],
@@ -30,8 +30,8 @@ SAMPLES = {
                   "HLT": {"ARENA": f"{M}:1", "NEXA": f"{M}:1", "EXT": "Optional", "RURAL": "Optional"},
                   "BRK-T": {"ARENA": "Optional", "NEXA": "Optional"}}},
     2: {"file": "equipment-list-2-tighter-compact-formats.xlsx", "title": "Tighter list for compact formats",
-        "what": "Retires the scissor lift (no new ones; existing machines keep their history), stops nitrogen tyre inflators being "
-                "added in ARENA workshops, and makes the wheel aligner mandatory for extension workshops.",
+        "what": "Retires the scissor lift (no new ones; existing records are preserved), stops nitrogen tyre inflators being "
+                "added in ARENA workshops, and makes the wheel aligner mandatory for E - Workshop.",
         "retire": ["LIFT-SC"],
         "change": {"N2": {"ARENA": "N/A"}, "ALIGN": {"EXT": f"{M}:1"}}},
     3: {"file": "equipment-list-3-bodyshop.xlsx", "title": "Bodyshop list",

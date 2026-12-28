@@ -6,12 +6,13 @@ import { can, useSession } from '../auth'
 import { notifyChanged } from '../flow'
 import { dateYIST } from '../format'
 import { IAlert, ICalendar, IClock, IPlus, IWrench } from '../icons'
+import { shortName, shortTask, dueLabel } from '../workshopText'
 import { Modal } from '../maint'
 import { CompleteServiceModal, DueBadge, isoToTs, todayISO, tsToIso } from '../serviceUi'
 import { remindFor } from '../data/master'
 import { addDays, Freq } from './EquipmentForm'
 
-const STATES: [string, string][] = [['', 'All'], ['overdue', 'Late'], ['due_soon', 'Due soon'], ['upcoming', 'Next 30 days'], ['scheduled', 'Later']]
+const STATES: [string, string][] = [['', 'All'], ['overdue', 'Overdue'], ['due_soon', 'Due soon'], ['upcoming', 'Next 30 days'], ['scheduled', 'Later'], ['sent', 'In review']]
 
 // ------------------------------------------------------------------ add / edit / reschedule a planned task
 export function PlanTaskModal({ plan, onClose, onDone }: { plan: Any | null; onClose: () => void; onDone: () => void }) {
@@ -46,7 +47,7 @@ export function PlanTaskModal({ plan, onClose, onDone }: { plan: Any | null; onC
     try { await deleteJSON(`/api/v1/plans/${plan!.id}`); onDone(); notifyChanged(); onClose() } catch (e) { setErr(String((e as Error).message)) } finally { setBusy(false) }
   }
   return (
-    <Modal title={editing ? 'Edit planned task' : 'Add planned task'} sub={editing ? `${plan.asset.name}` : 'Schedule recurring maintenance for a machine'} onClose={onClose}
+    <Modal title={editing ? 'Edit planned task' : 'Add planned task'} sub={editing ? `${plan.asset.name}` : 'Schedule recurring maintenance for equipment'} onClose={onClose}
       footer={<>
         {editing && <button className="btn" style={{ color: 'var(--red)', marginRight: 'auto' }} disabled={busy} onClick={remove}>Remove task</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
@@ -96,7 +97,7 @@ function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void })
     <div>
       <div className="card-head">
         <div><div className="card-title">{first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</div>
-          <div className="card-sub">Click a job for Work done · red = late, amber = due soon</div></div>
+          <div className="card-sub">Click a job for Log service · red = late, amber = due soon</div></div>
         <div style={{ display: 'flex', gap: 6 }}>
           <button className="btn btn-sm" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
           <button className="btn btn-sm" onClick={() => setYm([Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1])}>Today</button>
@@ -105,7 +106,7 @@ function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void })
       </div>
       {overdue.length > 0 && (
         <div className="overdue-strip"><b className="tone-bad">{overdue.length} late</b>
-          {overdue.slice(0, 8).map((p) => <button key={p.id} className="cal-chip over" onClick={() => onPick(p)} title={p.task}>{p.asset.name.replace('2-Post Lift ', '')}: {p.task}</button>)}
+          {overdue.slice(0, 8).map((p) => <button key={p.id} className="cal-chip over" onClick={() => onPick(p)} title={p.task}>{shortName(p.asset.name)} · {shortTask(p.task)}</button>)}
           {overdue.length > 8 && <span className="card-sub">+{overdue.length - 8} more in the schedule</span>}</div>
       )}
       <div className="cal">
@@ -118,7 +119,7 @@ function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void })
               {d && <span className="cal-n">{d}</span>}
               {list.slice(0, 3).map((p) => (
                 <button key={p.id} className={`cal-chip ${p.state === 'overdue' ? 'over' : p.state === 'due_soon' ? 'soon' : ''}`} onClick={() => onPick(p)} title={`${p.asset.name}: ${p.task}`}>
-                  {p.asset.name.replace('2-Post Lift ', '')}: {p.task}
+                  {shortName(p.asset.name)} · {shortTask(p.task)}
                 </button>))}
               {list.length > 3 && <span className="card-sub">+{list.length - 3} more</span>}
             </div>
@@ -131,23 +132,14 @@ function Calendar({ items, onPick }: { items: Any[]; onPick: (p: Any) => void })
 
 // ------------------------------------------------------------------ kanban board: one column per due state
 const COLS: { key: string; title: string; sub: string; tone: string }[] = [
-  { key: 'overdue', title: 'Late', sub: 'Past the due date', tone: 'red' },
+  { key: 'overdue', title: 'Overdue', sub: 'Past the due date', tone: 'red' },
   { key: 'due_soon', title: 'Due soon', sub: 'Inside the reminder window', tone: 'amber' },
   { key: 'upcoming', title: 'Next 30 days', sub: 'Coming up', tone: 'blue' },
   { key: 'scheduled', title: 'Later', sub: 'More than 30 days away', tone: 'slate' },
-  { key: 'sent', title: 'Sent for approval', sub: 'Work done, waiting for a second person', tone: 'green' },
+  { key: 'sent', title: 'In review', sub: 'Pending approval', tone: 'green' },
 ]
 
-function dueWords(p: Any) {
-  const d = p.days_left
-  if (d == null) return ''
-  if (d < 0) return `${-d} day${d === -1 ? '' : 's'} late`
-  if (d === 0) return 'Due today'
-  if (d === 1) return 'Due tomorrow'
-  return `Due in ${d} days`
-}
-
-const FIRST = 5           // cards shown per column before "Show all": keeps the board short, no scrollbars inside columns
+const FIRST = 2           // cards shown per column before "Show all": keeps the board short, no scrollbars inside columns
 
 function Board({ items, sentIds, canDo, onWork, onOpen }: { items: Any[]; sentIds: Set<string>; canDo: boolean; onWork: (p: Any) => void; onOpen: (p: Any) => void }) {
   const col = (p: Any) => (sentIds.has(p.id) ? 'sent' : p.state)
@@ -159,17 +151,16 @@ function Board({ items, sentIds, canDo, onWork, onOpen }: { items: Any[]; sentId
         const list = more[c.key] ? all : all.slice(0, FIRST)
         return (
           <div key={c.key} className={`kb-col kb-${c.tone}`}>
-            <div className="kb-head"><div><b>{c.title}</b><span>{c.sub}</span></div><em>{all.length}</em></div>
+            <div className="kb-head"><b title={c.sub}>{c.title}</b><em>{all.length}</em></div>
             <div className="kb-cards">
               {list.map((p) => (
                 <div key={p.id} className="kb-card" role="button" tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) onOpen(p) }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') onOpen(p) }}>
-                  <div className="kb-machine">{p.asset.name}</div>
-                  <div className="kb-task">{p.task}</div>
-                  <div className="kb-due"><ICalendar size={15} /> <b>{dateYIST(p.due)}</b><span className={`kb-when ${c.tone}`}>{c.key === 'sent' ? 'Waiting for approval' : dueWords(p)}</span></div>
-                  <div className="kb-owner">{p.owner ? (p.owner.kind === 'outside' ? `Outside: ${p.owner.short}` : p.owner.name) : (p.vendor ?? 'In-house')}</div>
+                  onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(p) }}>
+                  <div className="kb-machine">{shortName(p.asset.name)}</div>
+                  <div className="kb-task" title={p.task}>{shortTask(p.task)}</div>
+                  <div className="kb-due"><ICalendar size={14} /> {c.key === 'overdue' || c.key === 'due_soon' ? dueLabel(p.days_left) : dateYIST(p.due)}</div>
                   {canDo && c.key !== 'sent' && (c.key === 'overdue' || c.key === 'due_soon') &&
-                    <button className="btn btn-primary kb-btn" onClick={() => onWork(p)}><IWrench size={15} /> Work done</button>}
+                    <button className="btn btn-primary kb-btn" onClick={() => onWork(p)}><IWrench size={15} /> Log service</button>}
                 </div>))}
               {all.length > FIRST && <button className="kb-more" onClick={() => setMore({ ...more, [c.key]: !more[c.key] })}>
                 {more[c.key] ? 'Show fewer' : `Show all ${all.length}`}</button>}
@@ -207,7 +198,7 @@ function DateRequests({ onDone }: { onDone: () => void }) {
   return (
     <div className="card" style={{ marginBottom: 14 }}>
       <div className="card-head"><div><div className="card-title">Date-change requests ({reqs.data.length})</div><div className="card-sub">From the supervisor · approve to move the due date</div></div></div>
-      <table className="t" style={{ marginTop: 8 }}><thead><tr><th>Machine / job</th><th>Due now</th><th>Asked for</th><th>Why</th><th>By</th><th></th></tr></thead>
+      <table className="t" style={{ marginTop: 8 }}><thead><tr><th>Equipment / job</th><th>Due now</th><th>Asked for</th><th>Why</th><th>By</th><th></th></tr></thead>
         <tbody>{reqs.data.map((r) => <tr key={r.id}><td><b>{r.asset}</b><div className="card-sub">{r.task}</div></td><td>{dateYIST(r.due)}</td><td>{dateYIST(r.new_due)}</td>
           <td>{r.reason || '—'}</td><td>{r.by}</td><td><div className="row-actions"><button className="btn btn-sm btn-primary" onClick={() => decide(r.id, 'approve')}>Approve</button>
             <button className="btn btn-sm" onClick={() => decide(r.id, 'reject')}>Reject</button></div></td></tr>)}</tbody></table>
@@ -232,9 +223,20 @@ export default function Planning() {
   const [editing, setEditing] = useState<Any | 'new' | null>(null)
   const [renew, setRenew] = useState<Any>(null)
   const items: Any[] = useMemo(() => plan.data?.items ?? [], [plan.data])
+  const [requested, setRequested] = useState(() => new URLSearchParams(window.location.hash.split('?')[1]).get('job'))
+  useEffect(() => {
+    if (!requested || !items.length) return
+    const job = items.find(p => String(p.id) === requested)
+    if (job) setDetail(job)
+    setRequested(null)
+    window.history.replaceState(null, '', '#/planning')
+  }, [requested, items])
   const groups = useMemo(() => [...new Set(items.map((p) => p.asset.group))], [items])
-  const shown = items.filter((p) => (!state || p.state === state) && (!group || p.asset.group === group)
-    && (!q || `${p.asset.name} ${p.task} ${p.asset.location}`.toLowerCase().includes(q.toLowerCase())))
+  const overdue = items.filter(p => p.state === 'overdue' && !sentIds.has(p.id))
+  const soon = items.filter(p => p.state === 'due_soon' && !sentIds.has(p.id))
+  const filtered = items.filter((p) => (!group || p.asset.group === group)
+    && (!q || `${p.asset.name} ${p.task} ${p.asset.location} ${shortTask(p.task)}`.toLowerCase().includes(q.toLowerCase())))
+  const shown = filtered.filter(p => !state || (sentIds.has(p.id) ? 'sent' : p.state) === state)
   const k = plan.data?.kpis
   const refresh = () => { plan.reload(); amc.reload(); waiting.reload() }
 
@@ -242,22 +244,21 @@ export default function Planning() {
     <>
       <div className="page-head plan-head">
         <div>
-          <h2>Maintenance Due &amp; Planning</h2>
-          <div className="sub">Every planned job on one board: late first, then due soon, the next 30 days and later. Click a card for the details.</div>
+          <h2>Maintenance plan</h2>
         </div>
-        {can(me, 'plan.change') && <button className="btn btn-primary" onClick={() => setEditing('new')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Add planned job</button>}
+        {can(me, 'plan.change') && <button className="btn btn-primary" onClick={() => setEditing('new')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Schedule job</button>}
       </div>
 
       {can(me, 'plan.change') && <DateRequests onDone={() => plan.reload()} />}
       {!k ? <div className="loading">Loading maintenance plan…</div> : (
         <>
           <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-            <KpiCard icon={<IAlert />} title="Late" value={k.overdue} subs={[{ lbl: 'Machines', val: k.equipment_with_overdue }, { lbl: 'Of jobs', val: k.total }]}
-              status={k.overdue ? { text: 'ACT NOW', tone: 'bad' } : { text: 'NONE LATE', tone: 'good' }} />
-            <KpiCard icon={<IClock />} title="Due Soon" value={k.due_soon} subs={[{ lbl: 'Reminder window', val: 'per task' }, { lbl: 'Next 30 d', val: k.next_30 }]}
-              status={k.due_soon ? { text: 'REMINDERS SENT', tone: 'warn' } : { text: 'NOTHING SOON', tone: 'good' }} link="#/alerts" />
+            <KpiCard icon={<IAlert />} title="Overdue" value={overdue.length} subs={[{ lbl: 'In review', val: items.filter(p => p.state === 'overdue' && sentIds.has(p.id)).length }, { lbl: 'Equipment', val: new Set(overdue.map(p => p.asset_id)).size }, { lbl: 'Of jobs', val: k.total }]}
+              status={overdue.length ? { text: 'DETAILS', tone: 'bad' } : { text: 'NONE LATE', tone: 'good' }} />
+            <KpiCard icon={<IClock />} title="Due soon" value={soon.length} subs={[{ lbl: 'Reminder window', val: 'per task' }, { lbl: 'Next 30 d', val: k.next_30 }]}
+              status={soon.length ? { text: 'DETAILS', tone: 'warn' } : { text: 'NOTHING SOON', tone: 'good' }} link="#/alerts" />
             <KpiCard icon={<ICalendar />} title="Planned jobs" value={k.total} subs={[{ lbl: 'Later than 30 d', val: k.scheduled }, { lbl: 'Contracts', val: amc.data?.contracts.length ?? '–' }]}
-              status={{ text: 'ALL MACHINES', tone: 'muted' }} />
+              status={{ text: 'ALL EQUIPMENT', tone: 'muted' }} />
             <KpiCard icon={<IWrench />} title="Approved · 30 days" value={k.completed_30d} subs={[{ lbl: 'Next due', val: 'set on approval' }]}
               status={{ text: 'SEE MAINTENANCE RECORDS', tone: 'muted' }} link="#/service" />
           </div>
@@ -265,7 +266,7 @@ export default function Planning() {
           <div className="card">
             <div className="card-head">
               <div className="tabs">
-                {([['board', 'Board'], ['schedule', 'List'], ['calendar', 'Calendar'], ['contracts', 'AMC & calibration contracts']] as const).map(([v, l]) => (
+                {([['board', 'Board'], ['schedule', 'List'], ['calendar', 'Calendar'], ['contracts', 'AMC & calibration']] as const).map(([v, l]) => (
                   <button key={v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>{l}</button>))}
               </div>
               {(tab === 'schedule' || tab === 'board') && (
@@ -281,21 +282,22 @@ export default function Planning() {
             {tab === 'schedule' && (
               <div className="table-wrap" style={{ marginTop: 10 }}>
                 <table className="t">
-                  <thead><tr><th>Machine</th><th>Planned job</th><th>Next due</th><th></th></tr></thead>
+                  <thead><tr><th>Equipment</th><th>Planned job</th><th>Next due</th><th></th></tr></thead>
                   <tbody>
                     {shown.map((p) => (
                       <Fragment key={p.id}>
                       <tr className="row-click" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) toggleRow(p.id) }}>
                         <td><a href={`#/machine/${p.asset_id}`}><b>{p.asset.name}</b></a><div className="card-sub">{p.asset.location}</div></td>
-                        <td style={{ maxWidth: 380 }}>{p.task}<div className="card-sub">{p.every_label}</div></td>
-                        <td className="nowrap">{dateYIST(p.due)} <DueBadge state={p.state} days={p.days_left} />{p.rescheduled && <div className="card-sub">rescheduled</div>}</td>
+                        <td style={{ maxWidth: 380 }}>{shortTask(p.task)}<div className="card-sub">{p.every_label}</div></td>
+                        <td className="nowrap">{dateYIST(p.due)} {sentIds.has(p.id) ? <span className="badge b-blue">In review</span> : <DueBadge state={p.state} days={p.days_left} />}{p.rescheduled && <div className="card-sub">rescheduled</div>}</td>
                         <td><div className="row-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
-                          {can(me, 'work.do') && <button className={`btn btn-sm ${p.state === 'overdue' || p.state === 'due_soon' ? 'btn-primary' : ''}`} onClick={() => setCompleting(p)}>Work done</button>}
+                          {can(me, 'work.do') && !sentIds.has(p.id) && <button className={`btn btn-sm ${p.state === 'overdue' || p.state === 'due_soon' ? 'btn-primary' : ''}`} onClick={() => setCompleting(p)}>Log service</button>}
                           <MoreBtn open={openRow === p.id} onClick={() => toggleRow(p.id)} />
                         </div></td>
                       </tr>
                       {openRow === p.id && (
                         <DetailRow cols={4} items={[
+                          ['Task', p.task],
                           ['Repeats', p.usage ? <>
                             <div className="usage-bar" title={`${p.usage.used} of ${p.usage.every} ${p.usage.unit} since the last greasing`}>
                               <i style={{ width: `${Math.min(100, (p.usage.used / p.usage.every) * 100)}%` }} /></div>
@@ -314,9 +316,9 @@ export default function Planning() {
                 {!shown.length && <div className="empty">Nothing here.</div>}
               </div>
             )}
-            {tab === 'board' && <Board items={items.filter((p) => (!group || p.asset.group === group) && (!q || `${p.asset.name} ${p.task} ${p.asset.location}`.toLowerCase().includes(q.toLowerCase())))}
+            {tab === 'board' && <Board items={filtered}
               sentIds={sentIds} canDo={can(me, 'work.do')} onWork={setCompleting} onOpen={setDetail} />}
-            {tab === 'calendar' && <div style={{ padding: '0 0 4px' }}><Calendar items={items} onPick={(x) => { if (can(me, 'work.do')) setCompleting(x) }} /></div>}
+            {tab === 'calendar' && <div style={{ padding: '0 0 4px' }}><Calendar items={items} onPick={x => { if (can(me, 'work.do') && !sentIds.has(x.id)) setCompleting(x); else setDetail(x) }} /></div>}
           </div>
           {tab === 'contracts' && amc.data && <div style={{ marginTop: 14 }}><ContractsPanel amc={amc.data} onRenew={setRenew} /></div>}
         </>
@@ -328,15 +330,15 @@ export default function Planning() {
           footer={<>
             {can(me, 'plan.change') && <button className="btn" onClick={() => { setEditing(detail); setDetail(null) }}>Edit / change date</button>}
             {can(me, 'plan.request') && <button className="btn" onClick={() => { setAsking(detail); setDetail(null) }}>Ask to change date</button>}
-            <a className="btn" href={`#/machine/${detail.asset_id}`}>Open machine</a>
-            {can(me, 'work.do') && !sentIds.has(detail.id) && <button className="btn btn-primary" onClick={() => { setCompleting(detail); setDetail(null) }}>Work done</button>}</>}>
+            <a className="btn" href={`#/machine/${detail.asset_id}`}>Open equipment</a>
+            {can(me, 'work.do') && !sentIds.has(detail.id) && <button className="btn btn-primary" onClick={() => { setCompleting(detail); setDetail(null) }}>Log service</button>}</>}>
           <div className="plan-detail">
             <div><span>Next due</span><b>{dateYIST(detail.due)}</b> <DueBadge state={detail.state} days={detail.days_left} /></div>
             <div><span>Repeats</span><b>{detail.usage ? `${detail.usage.used} / ${detail.usage.every} ${detail.usage.unit} used` : detail.every_label}</b></div>
             <div><span>Done by</span><b>{detail.owner ? <>{detail.owner.name ?? detail.owner.short} · {detail.owner.kind === 'outside' ? 'Outside company' : detail.owner.role}</> : (detail.vendor ?? 'In-house')}</b></div>
             <div><span>Last done</span><b>{detail.last_done.legacy ? `~${dateYIST(detail.last_done.ts)}` : `${dateYIST(detail.last_done.ts)} · ${detail.last_done.by}`}</b></div>
             <div><span>Reminder</span><b>{detail.remind_days ? `${detail.remind_days} days before` : 'On the day'}</b></div>
-            {sentIds.has(detail.id) && <div><span>Status</span><b className="tone-good">Work done · waiting for approval</b></div>}
+            {sentIds.has(detail.id) && <div><span>Status</span><b className="tone-good">Pending approval</b></div>}
           </div>
         </Modal>)}
       {asking && <DateRequestModal plan={asking} onClose={() => setAsking(null)} onDone={() => plan.reload()} />}

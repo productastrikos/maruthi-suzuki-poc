@@ -42,8 +42,8 @@ export default function Onboarding({ step }: { step: number }) {
     <>
       <div className="page-head">
         <div>
-          <h2>Dealer &amp; Workshop Onboarding</h2>
-          <div className="sub">A parent dealer registers once with its MSIL dealer code, adds its workshops and invites users. The Regional Office approves.</div>
+          <h2>Dealer onboarding</h2>
+          <div className="sub">Requires regional office approval.</div>
         </div>
         <span className="pill-count">STEP {step} OF 5</span>
       </div>
@@ -141,7 +141,7 @@ export default function Onboarding({ step }: { step: number }) {
                   <div className="card-title">Waiting for RO approval</div>
                   <div className="card-sub" style={{ marginTop: 4 }}>RO Bengaluru checks the dealer code and workshop list. On approval, the workshops are activated and invited users can sign in.</div>
                   <div className="timeline" style={{ padding: '10px 0 0' }}>
-                    {[['Submitted by dealer admin', 'k-opened'], ['RO Bengaluru reviewing', 'k-in_progress'], ['Workshops activated', ''], ['Technicians add machines from the shop floor', '']].map(([t, k]) => (
+                    {[['Submitted by dealer admin', 'k-opened'], ['RO Bengaluru reviewing', 'k-in_progress'], ['Workshops activated', ''], ['Technicians add equipment from the shop floor', '']].map(([t, k]) => (
                       <div className="tl-item" key={t}><span className={`tl-dot ${k}`} /><div className="tl-text">{t}</div></div>))}
                   </div>
                 </div>

@@ -21,31 +21,38 @@ export default function Settings() {
       setMsg('Saved. The change is in the audit log.')
     } catch (e) { setMsg((e as Error).message) }
   }
-  const num = (k: string, label: string, hint: string) => (
-    <div className="field"><label>{label}</label><input type="number" value={f[k]} onChange={(e) => set(k, e.target.value)} /><div className="hint">{hint}</div></div>)
-  return (
-    <>
-      <div className="page-head"><div><h2>Settings</h2><div className="sub">Defaults until MSIL confirms them · every change is recorded in the audit log</div></div></div>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
-        <div className="card" style={{ padding: 16 }}>
-          <div className="card-title">Alert triggers</div>
-          <div className="card-sub" style={{ marginBottom: 10 }}>Alerts go only to the outlet's own users, never to RO or HO</div>
-          {num('late_escalate_days', 'Late maintenance goes to the workshop manager after (days)', 'Default 3')}
-          {num('approval_wait_h', 'Work waiting for approval goes to the Dealer Admin after (hours)', 'Default 24')}
-          <div className="field"><label>AMC / calibration renewal reminders (days before)</label><input value={f.renewal_days} onChange={(e) => set('renewal_days', e.target.value)} /><div className="hint">Default 90, 60, 30</div></div>
-          <div className="field"><label>Warranty reminders (days before it ends)</label><input value={f.warranty_days} onChange={(e) => set('warranty_days', e.target.value)} /><div className="hint">Default 90, 30</div></div>
-        </div>
-        <div className="card" style={{ padding: 16 }}>
-          <div className="card-title">Machine value and AMC</div>
-          <div className="card-sub" style={{ marginBottom: 10 }}>Shown on every machine page as an assumption</div>
-          <div className="field"><label>Depreciation method</label><select value={f.depreciation_method} onChange={(e) => set('depreciation_method', e.target.value)}>
-            <option>Straight-line</option><option>Written-down value</option></select><div className="hint">Default straight-line</div></div>
-          {num('useful_life_years', 'Useful life (years)', 'Default 15 (Companies Act, Schedule II, general plant)')}
-          {num('residual_pct', 'Residual value (%)', 'Default 5')}
-          {num('typical_amc_price', 'Typical AMC price per year (₹), used for "AMC suggested"', 'Default ₹20,000; a machine type can have its own price in the master')}
-        </div>
-      </div>
-      <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center' }}><button className="btn btn-primary" onClick={save}>Save settings</button>{msg && <span className="hint">{msg}</span>}</div>
-    </>
-  )
+  const field = (key: string, label: string, unit: string, list = false) => (
+    <label className="pref-row">
+      <span>{label}</span>
+      <span><input type={list ? 'text' : 'number'} value={f[key]} onChange={e => set(key, e.target.value)} />{unit}</span>
+    </label>)
+  return <>
+    <div className="page-head"><h2>Settings</h2></div>
+    <div className="preferences">
+      <section className="card">
+        <h3>Alerts & reminders</h3>
+        {field('late_escalate_days', 'Overdue maintenance · notify manager after', 'days')}
+        {field('approval_wait_h', 'Pending approval · notify dealer admin after', 'hours')}
+        {field('renewal_days', 'AMC & calibration renewal', 'days before', true)}
+        {field('warranty_days', 'Warranty expiry', 'days before', true)}
+        <details><summary>Reminder settings</summary>Use commas to set multiple reminders. Only users at this outlet receive alerts.</details>
+      </section>
+      <section className="card">
+        <h3>Equipment value & AMC</h3>
+        <label className="pref-row"><span>Depreciation method</span>
+          <select value={f.depreciation_method} onChange={e => set('depreciation_method', e.target.value)}>
+            <option>Straight-line</option><option>Written-down value</option>
+          </select>
+        </label>
+        {field('useful_life_years', 'Useful life', 'years')}
+        {field('residual_pct', 'Residual value', '%')}
+        {field('typical_amc_price', 'Annual AMC estimate', '₹')}
+        <details><summary>How estimates work</summary>These values help estimate equipment value and suggest maintenance contracts. Equipment-specific AMC prices take priority.</details>
+      </section>
+    </div>
+    <div className="pref-actions">
+      <button className="btn btn-primary" onClick={save}>Save settings</button>
+      <span role="status">{msg || 'Changes are recorded in the audit log.'}</span>
+    </div>
+  </>
 }

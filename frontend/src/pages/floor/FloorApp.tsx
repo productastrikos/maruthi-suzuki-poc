@@ -8,8 +8,7 @@ import { getJSON, postJSON, usePoll, type Any } from '../../api'
 import { clearSession, getToken, useSession, type Me } from '../../auth'
 import { apiUrl } from '../../config'
 import { notifyChanged } from '../../flow'
-import { dateTimeIST } from '../../format'
-import { dueWords, initLang, locale, plainTask, t, tEnglish, tk, useLang, type Key } from '../../i18n'
+import { dueWords, initLang, locale, plainTask, t, localDateTime, tEnglish, tk, useLang, approvalAge, type Key } from '../../i18n'
 import en from '../../i18n/en'
 import { CatIcon, IAlert, ICalendar, ICheckCircle, IClock, IGrid, IHome, IList, ILogout, IPlus, IQr, IWrench, IX } from '../../icons'
 import { StatusChip, machineStatus, type StatusKind } from '../../status'
@@ -33,9 +32,9 @@ const problemName = (key: string | null | undefined, text: string | null | undef
 function bayLabel(m: Any): string {
   const num = String(m.bay_number ?? '').replace(/^[A-Z]+-/, '')
   if (m.bay_type_key && num) return `${t('bay.n', { n: num })} · ${tk(m.bay_type_key, '')}`
-  return m.bay_short || m.bay || ''
+  return tEnglish(m.bay_short || m.bay)
 }
-const BAY_KEY: Record<string, Key> = { EXP: 'bay.express', TECH: 'bay.tech', DIAG: 'bay.diag', BODY: 'bay.body', ALIGN: 'bay.align', WASH: 'bay.wash', PARK: 'bay.park' }
+const BAY_KEY: Record<string, Key> = { ELEC: 'bay.elec', TWO_TECH: 'bay.twoTech', EXP: 'bay.express', TECH: 'bay.tech', DIAG: 'bay.diag', BODY: 'bay.body', ALIGN: 'bay.align', WASH: 'bay.wash', PARK: 'bay.park' }
 
 /** Technicians see only their own jobs: other people's and outside-company repairs never appear. */
 const mineToDo = (me: Me, j: Any) => me.role !== 'technician' || j.kind !== 'breakdown' || (j.mine && !j.outside)
@@ -95,12 +94,12 @@ function SidePanel() {
     <aside className="fl-side">
       <img src="/astrikos-logo.png" alt="Astrikos" className="fl-side-logo" />
       <div className="fl-side-kicker">{t('side.kicker')}</div>
-      <h2>Machine Care</h2>
+      <h2>{t('login.title')}</h2>
       <div className="fl-side-qrbox">
         <div className="fl-side-qr" role="img" aria-label={t('side.scan')} dangerouslySetInnerHTML={{ __html: qr }} />
         <div className="fl-side-scan"><IQr size={18} /> {t('side.scan')}</div>
       </div>
-      <div className="fl-side-user"><b>{me.person || me.name}</b><span>{roleName(me)} · {me.site_name}</span></div>
+      <div className="fl-side-user"><b>{me.person || me.name}</b><span>{roleName(me)}</span></div>
       {isBoss(me) && <a className="fl-side-btn primary" href={`${DASHBOARD_PATH}#/equipment`}><IGrid size={18} /> {t('btn.dashboard')}</a>}
       <a className="fl-side-btn" href="#/login"><ILogout size={18} /> {t('btn.switchAccount')}</a>
       <div className="fl-side-note">{t('side.install')}</div>
@@ -142,7 +141,7 @@ function JobCard({ j, onSeen, detail }: { j: Any; onSeen?: () => void; detail?: 
     <a className={`fl-card fl-job fl-job-${kind}`} href={href} aria-disabled={!href}>
       <div className={`fl-ico fl-ico-${kind}`}><CatIcon id={catOf(j)} size={26} /></div>
       <div className="fl-main">
-        <div className="fl-card-title fl-one">{j.asset?.name}</div>
+        <div className="fl-card-title fl-one">{tEnglish(j.asset?.name)}</div>
         <div className="fl-task"><TaskIcon k={j.short_key} size={18} /><span>{jobName(j)}</span></div>
         {detail && <div className="fl-longtask">{j.kind === 'breakdown' ? problemName(j.problem_key, j.task) : plainTask(j.task ?? '')}</div>}
         {j.usage && <UsageBar u={j.usage} />}
@@ -173,14 +172,14 @@ function Home({ me }: { me: Me }) {
   const hero = (
     <header className="fl-hero">
       <div className="fl-hero-bar">
-        <span className="fl-hero-brand">Machine Care</span>
+        <span className="fl-hero-brand">{t('login.title')}</span>
         <HeaderTools help="home" />
       </div>
       <div className="fl-hero-top">
         <div className="fl-avatar">{initials}</div>
         <div className="fl-main">
           <div className="fl-hero-name fl-one">{me.person || me.name}</div>
-          <div className="fl-hero-sub">{roleName(me)} · {me.site_name} · {today}</div>
+          <div className="fl-hero-sub">{roleName(me)} · {today}</div>
         </div>
         <a className="fl-hero-switch" href="#/login" title={t('btn.switchAccount')}><ILogout size={15} /><span>{t('btn.switch')}</span></a>
       </div>
@@ -196,10 +195,10 @@ function Home({ me }: { me: Me }) {
             <a key={w.id} className="fl-card" href={`${F}/approval/${w.id}`}>
               <div className="fl-ico"><CatIcon id={w.asset.cat_id ?? ''} size={26} /></div>
               <div className="fl-main">
-                <div className="fl-card-title fl-one">{w.asset.name}</div>
+                <div className="fl-card-title fl-one">{tEnglish(w.asset.name)}</div>
                 <div className="fl-card-sub fl-one">{w.problem ? tEnglish(w.problem) : plainTask(w.task ?? '')}</div>
                 <div className="fl-card-sub fl-one">{t('ap.by', { name: w.submitted_by_name })}</div>
-                <div style={{ marginTop: 4 }}><StatusChip kind="waiting" text={t('ap.waiting', { h: w.waiting_h })} /></div>
+                <div style={{ marginTop: 4 }}><StatusChip kind="waiting" text={approvalAge(w.waiting_h ?? 0)} /></div>
               </div>
               <span className="fl-chev" aria-hidden="true">›</span>
             </a>)) : <div className="fl-note">{t('home.noApprovals')}</div>}
@@ -219,7 +218,7 @@ function Home({ me }: { me: Me }) {
             return (
               <a key={m.id} className="fl-card" href={`${F}/machine/${m.id}`}><div className="fl-ico fl-ico-down"><CatIcon id={m.cat_id ?? ''} size={26} /></div>
                 <div className="fl-main">
-                  <div className="fl-card-title fl-one">{m.name}</div>
+                  <div className="fl-card-title fl-one">{tEnglish(m.name)}</div>
                   {m.open_problem && <div className="fl-card-sub fl-one">{problemName(m.open_problem_key, m.open_problem)}</div>}
                   <div style={{ marginTop: 4 }}><StatusChip kind={k} text={tx} /></div>
                 </div>
@@ -258,12 +257,12 @@ function Jobs({ me }: { me: Me }) {
 }
 
 // ------------------------------------------------------------------ machines: scan or pick
-function MachineList({ onPick, me }: { onPick: (id: string) => void; me: Me }) {
+function MachineList({ onPick, me, showLabel = true }: { showLabel?: boolean; onPick: (id: string) => void; me: Me }) {
   useLang()
   const list = usePoll<Any[]>('/api/v1/floor/machines', 60000)
   return (
     <div>
-      <div className="fl-label">{t('scan.pick')}</div>
+      {showLabel && <div className="fl-label">{t('scan.pick')}</div>}
       {!list.data && <div className="fl-note">{t('loading')}</div>}
       {(list.data ?? []).map((m) => {
         const [k, tx] = machineStatus(m.status, m.late > 0, m.next?.days_left ?? null, words())
@@ -271,7 +270,7 @@ function MachineList({ onPick, me }: { onPick: (id: string) => void; me: Me }) {
           <button key={m.id} className="fl-card fl-pick" onClick={() => onPick(m.id)}>
             <div className="fl-ico"><CatIcon id={m.cat_id ?? ''} size={26} /></div>
             <div className="fl-main" style={{ textAlign: 'left' }}>
-              <div className="fl-card-title fl-one">{m.name}</div>
+              <div className="fl-card-title fl-one">{tEnglish(m.name)}</div>
               <div className="fl-card-sub fl-one">{bayLabel(m)}{m.qty > 1 ? ` · ×${m.qty}` : ''}</div>
               <div style={{ marginTop: 4 }}><StatusChip kind={k} text={tx} /></div>
             </div>
@@ -307,7 +306,7 @@ function Machine({ id, me }: { id: string; me: Me }) {
   const firstOpen = jobs.find((j) => j.state !== 'waiting_approval')
   const nextJob = m.next ? jobs.find((j) => j.kind === 'planned' && j.id === m.next.id) : null
   return (
-    <Shell title={m.name} help="scan" active="scan" onBack={() => history.back()}>
+    <Shell title={tEnglish(m.name)} help="scan" active="scan" onBack={() => history.back()}>
       <div className="fl-card" style={{ alignItems: 'flex-start' }}>
         <div className="fl-ico"><CatIcon id={m.cat_id ?? ''} size={30} /></div>
         <div className="fl-main">
@@ -324,8 +323,8 @@ function Machine({ id, me }: { id: string; me: Me }) {
       {jobs.length > 0 && <div className="fl-label" style={{ marginTop: 16 }}>{t('machine.jobs')}</div>}
       {jobs.map((j) => <JobCard key={`${j.kind}${j.id}`} j={j} detail />)}
       {m.recent.length > 0 && <><div className="fl-label" style={{ marginTop: 14 }}>{t('machine.recent')}</div>
-        {m.recent.map((r: Any) => <div key={r.ts} className="fl-card fl-plain"><div className="fl-main"><div className="fl-card-title" style={{ fontSize: 15 }}>{r.summary}</div>
-          <div className="fl-card-sub">{dateTimeIST(r.ts)} · {r.by}</div></div></div>)}</>}
+        {m.recent.map((r: Any) => <div key={r.ts} className="fl-card fl-plain"><div className="fl-main"><div className="fl-card-title" style={{ fontSize: 15 }}>{tEnglish(r.summary)}</div>
+          <div className="fl-card-sub">{localDateTime(r.ts)} · {r.by}</div></div></div>)}</>}
     </Shell>
   )
 }
@@ -433,7 +432,7 @@ function Broken({ me, machineId }: { me: Me; machineId: string }) {
       if (status === 409 && data?.open_ticket) { setConflict({ id: data.open_ticket.id, title: data.open_ticket.title ?? '' }); return }
       if (status < 200 || status >= 300) throw new Error(typeof data?.detail === 'string' ? data.detail : t('error.generic'))
       finish(data.id, false)
-    } catch (e) { setErr((e as Error).message || t('error.generic')) } finally { setBusy(false) }
+    } catch (e) { setErr(tEnglish((e as Error).message) || t('error.generic')) } finally { setBusy(false) }
   }
   if (done) {
     return (
@@ -449,7 +448,7 @@ function Broken({ me, machineId }: { me: Me; machineId: string }) {
   return (
     <Shell title={t('bd.title')} help="bd" active="broken" onBack={back}>
       <Steps n={step} of={4} />
-      {step > 1 && m && <MachineLine cat={m.cat_id ?? ''} name={m.name} />}
+      {step > 1 && m && <MachineLine cat={m.cat_id ?? ''} name={tEnglish(m.name)} />}
       {step === 1 && <>
         <div className="fl-h">{t('bd.pickMachine')}</div>
         {scanning ? <>
@@ -457,7 +456,7 @@ function Broken({ me, machineId }: { me: Me; machineId: string }) {
           <button className="fl-btn full" onClick={() => setScanning(false)}><IX size={20} /> {t('btn.cancel')}</button>
         </> : <button className="fl-btn primary full fl-xl" onClick={() => { setScanErr(''); setScanning(true) }}><IQr size={30} /> {t('bd.scan')}</button>}
         {scanErr && <div className="fl-error">{scanErr}</div>}
-        <div style={{ marginTop: 18 }}><MachineList me={me} onPick={(id) => { setMid(id); setConflict(null); setStep(2) }} /></div>
+        <div style={{ marginTop: 18 }}><MachineList me={me} showLabel={false} onPick={(id) => { setMid(id); setConflict(null); setStep(2) }} /></div>
       </>}
       {step > 1 && !m && <div className="fl-note">{t('loading')}</div>}
       {step === 2 && m && <>
@@ -521,7 +520,7 @@ function JobHead({ job }: { job: Any }) {
       <div className="fl-jobhead-top">
         <div className={`fl-ico fl-ico-${kind}`}><CatIcon id={catOf(job)} size={24} /></div>
         <div className="fl-main">
-          <div className="fl-card-title fl-one">{job.asset?.name}</div>
+          <div className="fl-card-title fl-one">{tEnglish(job.asset?.name)}</div>
           <div className="fl-task"><TaskIcon k={job.short_key} size={18} /><span>{jobName(job)}</span></div>
         </div>
       </div>
@@ -623,14 +622,14 @@ function WorkDone({ me, jobRef }: { me: Me; jobRef: string }) {
       })
       notifyChanged()
       setDone(w)
-    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+    } catch (e) { setErr(tEnglish((e as Error).message)) } finally { setBusy(false) }
   }
   const backBtn = <button className="fl-btn fl-tall" onClick={back}><BackIcon /> {t('btn.back')}</button>
   return (
     <Shell title={t('wd.title')} help="wd" active="work" onBack={back}>
       <Steps n={step} of={4} />
       {step === 1 ? <JobHead job={job} /> : (
-        <MachineLine cat={catOf(job)} name={job.asset?.name ?? ''}><span className="fl-machine-task"><TaskIcon k={job.short_key} size={16} /> {jobName(job)}</span></MachineLine>)}
+        <MachineLine cat={catOf(job)} name={tEnglish(job.asset?.name)}><span className="fl-machine-task"><TaskIcon k={job.short_key} size={16} /> {jobName(job)}</span></MachineLine>)}
 
       {step === 1 && <>
         <div className="fl-doneby">
@@ -700,11 +699,11 @@ function WorkDone({ me, jobRef }: { me: Me; jobRef: string }) {
       {step === 4 && <>
         <div className="fl-h">{t('sum.title')}</div>
         <dl className="fl-sum">
-          <dt>{t('sum.machine')}</dt><dd><span className="fl-inline"><CatIcon id={catOf(job)} size={18} /> {job.asset?.name}</span></dd>
+          <dt>{t('sum.machine')}</dt><dd><span className="fl-inline"><CatIcon id={catOf(job)} size={18} /> {tEnglish(job.asset?.name)}</span></dd>
           <dt>{t('sum.work')}</dt><dd><span className="fl-inline"><TaskIcon k={job.short_key} size={18} /> {jobName(job)}</span>
             {breakdown && <span className="fl-card-sub">{problemName(job.problem_key, job.task)}</span>}</dd>
           <dt>{t('sum.who')}</dt><dd>{doer.name}{outside ? ` · ${t('wd.outsideCo')}` : ''}</dd>
-          {outside && <><dt>{t('sum.cost')}</dt><dd>{cost ? `₹ ${cost.toLocaleString('en-IN')}` : t('sum.noCost')}</dd></>}
+          {outside && <><dt>{t('sum.cost')}</dt><dd>{cost ? `₹ ${cost.toLocaleString(locale())}` : t('sum.noCost')}</dd></>}
           <dt>{t('sum.checks')}</dt><dd><span>{t('wd.checksOk', { ok: okCount, n: items.length })}</span>
             {items.filter((c) => checks[ck(c)] === false).map((c) => <span key={ck(c)} className="fl-bad"><CrossIcon size={14} /> {tk(c.key, c.item)}</span>)}</dd>
           {breakdown && <><dt>{t('sum.fixed')}</dt><dd><div className="fl-seg">{agoOptions.map((h) => (
@@ -736,9 +735,9 @@ function Approvals() {
       {(a.data?.items ?? []).map((w: Any) => (
         <a key={w.id} className="fl-card" href={`${F}/approval/${w.id}`}><div className="fl-ico"><CatIcon id={w.asset.cat_id ?? ''} size={26} /></div>
           <div className="fl-main">
-            <div className="fl-card-title fl-one">{w.asset.name}</div>
+            <div className="fl-card-title fl-one">{tEnglish(w.asset.name)}</div>
             <div className="fl-card-sub fl-one">{w.problem ? tEnglish(w.problem) : plainTask(w.task ?? '')}</div>
-            <div style={{ marginTop: 4 }}><StatusChip kind="waiting" text={t('ap.waiting', { h: w.waiting_h })} /></div>
+            <div style={{ marginTop: 4 }}><StatusChip kind="waiting" text={approvalAge(w.waiting_h ?? 0)} /></div>
           </div>
           <span className="fl-chev" aria-hidden="true">›</span></a>))}
       {a.data && !a.data.items.length && <div className="fl-note">{t('home.noApprovals')}</div>}
@@ -781,12 +780,12 @@ function AddMachine({ me }: { me: Me }) {
       setSaved(await postJSON('/api/v1/equipment', { type_code: type.type_code, bay_id: bay, make: make === 'Other' ? '' : make,
         criticality: imp || type.default_importance, asset_tag: tag || undefined }))
       notifyChanged()
-    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+    } catch (e) { setErr(tEnglish((e as Error).message)) } finally { setBusy(false) }
   }
   const onCode = useCallback((c: string) => { setTag(c.replace(/^.*\//, '').slice(0, 40)); setScan(false); setStep(5) }, [])
   if (saved) {
     return <Shell title={t('add.title')} help="home" active="scan"><div className="fl-done"><ICheckCircle size={72} /><div className="fl-h">{t('add.saved')}</div>
-      <div className="fl-card-sub">{saved.name} · {saved.asset_tag}</div><div className="fl-note">{t('add.later')}</div>
+      <div className="fl-card-sub">{tEnglish(saved.name)} · {saved.asset_tag}</div><div className="fl-note">{t('add.later')}</div>
       <a className="fl-btn primary full fl-tall" href={`${F}/machine/${saved.id}`}><NextIcon /> {t('machine.title')}</a></div></Shell>
   }
   return (
@@ -795,7 +794,7 @@ function AddMachine({ me }: { me: Me }) {
       {step === 0 && <><div className="fl-h">{t('add.kind')}</div>
         <div className="fl-tiles">{(allowed?.types ?? []).map((ty: Any) => (
           <button key={ty.type_code} className={type?.type_code === ty.type_code ? 'on' : ''} onClick={() => { setType(ty); setStep(1) }}>
-            <CatIcon id={ty.icon} size={30} /><span>{ty.name}</span></button>))}</div>
+            <CatIcon id={ty.icon} size={30} /><span>{tEnglish(ty.name)}</span></button>))}</div>
         {me.perms.includes('machine.request_type') && <a className="fl-btn full" href={`${DASHBOARD_PATH}#/equipment?ask=1`} style={{ marginTop: 12 }}><IPlus size={20} /> {t('add.askType')}</a>}</>}
       {step === 1 && <><div className="fl-h">{t('add.bay')}</div>
         <Choices options={(bays ?? []).map((b) => [b.id, bayLine(b)] as [string, string])} value={bay} onPick={(v) => { setBay(v); setStep(2) }} /></>}
@@ -809,7 +808,7 @@ function AddMachine({ me }: { me: Me }) {
       {step === 5 && type && <>
         <div className="fl-h">{t('sum.title')}</div>
         <dl className="fl-sum">
-          <dt>{t('sum.machine')}</dt><dd><span className="fl-inline"><CatIcon id={type.icon} size={18} /> {type.name}</span></dd>
+          <dt>{t('sum.machine')}</dt><dd><span className="fl-inline"><CatIcon id={type.icon} size={18} /> {tEnglish(type.name)}</span></dd>
           <dt>{t('machine.bay')}</dt><dd>{(() => { const b = bays?.find((x) => x.id === bay); return b ? bayLine(b) : '—' })()}</dd>
           <dt>{t('add.make')}</dt><dd>{make === 'Other' ? '—' : make}</dd>
           <dt>{t('add.important')}</dt><dd>{imp === 'Very important' ? t('add.very') : t('add.normal')}</dd>

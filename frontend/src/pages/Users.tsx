@@ -68,8 +68,7 @@ export default function Users() {
   return (
     <div className="adm">
       <div className="adm-head">
-        <div><h2>Users</h2>
-          <div className="sub">Personal logins only, no shared accounts. Outlet staff sign in with their mobile number and a one-time code; MSIL and dealer users with their email.</div></div>
+        <div><h2>Users</h2></div>
         {invites.length > 0 && <div className="adm-actions"><button className="btn btn-primary btn-ico" onClick={start}><IPlus size={15} /> Invite a user</button></div>}
       </div>
       {msg && <div className="adm-alert good"><ICheckCircle size={16} /><span>{msg}</span><button className="adm-x" aria-label="Close" onClick={() => setMsg('')}><IX size={14} /></button></div>}
@@ -139,7 +138,7 @@ export default function Users() {
                     {(master?.dealers ?? [{ code: 'S01', name: 'Kalyani Motors', city: 'Bengaluru' }]).map((d: Any) => <option key={d.code} value={d.code}>{d.name} · {d.city}</option>)}</select></div>)}
               {scopeWords && (
                 <div className="field"><label>Scope</label><div className="adm-readonly">{scopeWords}</div>
-                  {outletRole && <div className="hint">Machine records exist for the pilot workshop only in this pilot.</div>}</div>)}
+                  {outletRole && <div className="hint">Equipment records exist for the pilot workshop only in this pilot.</div>}</div>)}
               {err && <div className="adm-alert bad"><IXCircle size={16} /><span>{err}</span></div>}
             </div>
             <div className="modal-foot">

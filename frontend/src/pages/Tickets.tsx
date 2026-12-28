@@ -1,3 +1,4 @@
+import { shortName, shortTask } from '../workshopText'
 import { useState } from 'react'
 import { usePoll, type Any } from '../api'
 import { KpiCard } from '../components'
@@ -24,44 +25,42 @@ export default function Tickets() {
     <>
       <div className="page-head">
         <div>
-          <h2>Breakdown Tickets</h2>
-          <div className="sub">What broke, on which machine, who is fixing it and whether the outside company is inside its time limit</div>
+          <h2>Breakdown tickets</h2>
         </div>
-        <button className="btn btn-primary" onClick={() => setRaise(true)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> Raise ticket</button>
+        <button className="btn btn-primary" onClick={() => setRaise(true)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><IPlus size={14} /> New ticket</button>
       </div>
 
       {k && (
         <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          <KpiCard icon={<ITicket />} title="Open Tickets" value={k.open}
-            subs={[{ lbl: 'Asset down', val: k.down }, { lbl: 'Waiting parts', val: k.waiting_parts }]}
-            status={k.down ? { text: `${k.down} ASSETS DOWN`, tone: 'bad' } : { text: 'NORMAL', tone: 'good' }} />
-          <KpiCard icon={<IAlert />} title="SLA At Risk" value={k.sla_breached_open}
+          <KpiCard icon={<ITicket />} title="Open tickets" value={k.open}
+            subs={[{ lbl: 'Out of service', val: k.down }, { lbl: 'Awaiting parts', val: k.waiting_parts }]}
+            status={k.down ? { text: `${k.down} OUT OF SERVICE`, tone: 'bad' } : { text: 'NORMAL', tone: 'good' }} />
+          <KpiCard icon={<IAlert />} title="Overdue SLA" value={k.sla_breached_open}
             subs={[{ lbl: 'Open & overdue', val: k.sla_breached_open }, { lbl: 'Unassigned', val: k.unassigned }]}
             status={k.sla_breached_open ? { text: 'ESCALATED', tone: 'bad' } : { text: 'WITHIN SLA', tone: 'good' }} />
-          <KpiCard icon={<IClock />} title="Avg Response · 90 d" value={num(k.avg_response_h_90d, 1)} unit="hrs"
+          <KpiCard icon={<IClock />} title="Avg. response · 90d" value={num(k.avg_response_h_90d, 1)} unit="hrs"
             subs={[{ lbl: 'Response SLA met', val: `${k.response_sla_pct_90d ?? '–'}%` }, { lbl: 'Tickets', val: k.tickets_90d }]}
             status={{ text: (k.response_sla_pct_90d ?? 100) >= 90 ? 'ON TARGET' : 'BELOW 90% TARGET', tone: (k.response_sla_pct_90d ?? 100) >= 90 ? 'good' : 'warn' }} />
-          <KpiCard icon={<IWrench />} title="Avg Time to Fix · 90 d" value={num(k.avg_resolution_h_90d, 1)} unit="hrs"
+          <KpiCard icon={<IWrench />} title="Avg. repair time · 90d" value={num(k.avg_resolution_h_90d, 1)} unit="hrs"
             subs={[{ lbl: 'Report → fix time', val: 'clock hours' }]} status={{ text: 'ALL ASSETS', tone: 'muted' }} />
         </div>
       )}
 
       <div className="card">
         <div className="card-head">
-          <div><div className="card-title">Tickets</div><div className="card-sub">{list.data?.length ?? 0} shown · machine down and highest priority first · click to open</div></div>
+          <div><div className="card-title">Tickets ({list.data?.length ?? 0})</div></div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <div className="tabs">
               {([['cards', 'Cards'], ['table', 'Table']] as const).map(([v, l]) => (
                 <button key={v} className={`tab ${view === v ? 'active' : ''}`} onClick={() => setView(v)}>{l}</button>))}
             </div>
-            <div className="tabs">
-              {[['', 'All assets'], ['lift', 'Lifts'], ['equipment', 'Equipment']].map(([v, l]) => (
-                <button key={v} className={`tab ${kind === v ? 'active' : ''}`} onClick={() => setKind(v)}>{l}</button>))}
-            </div>
-            <div className="tabs">
-              {[['open', 'Open'], ['waiting_approval', 'Waiting for approval'], ['closed', 'Closed'], ['', 'All']].map(([v, l]) => (
-                <button key={v} className={`tab ${scope === v ? 'active' : ''}`} onClick={() => setScope(v)}>{l}</button>))}
-            </div>
+            <select className="role-select" value={kind} aria-label="Equipment category" onChange={e => setKind(e.target.value)}>
+              <option value="">All categories</option><option value="lift">Lifts</option><option value="equipment">Other equipment</option>
+            </select>
+            <select className="role-select" value={scope} aria-label="Ticket status" onChange={e => setScope(e.target.value)}>
+              <option value="open">Not closed</option><option value="waiting_approval">Pending approval</option>
+              <option value="closed">Closed</option><option value="">All tickets</option>
+            </select>
           </div>
         </div>
         {view === 'cards' && (
@@ -69,21 +68,17 @@ export default function Tickets() {
             {sorted.map((t: Any) => (
               <a key={t.id} className={`tk-card tk-${t.priority} ${t.impact === 'down' && t.status !== 'closed' ? 'tk-down' : ''} ${t.status === 'closed' ? 'tk-closed' : ''}`} href={`#/ticket/${t.id}`}>
                 <div className="tk-body">
-                  <div className="tk-issue">{t.title}</div>
-                  <div className="tk-asset"><b>{t.asset.name}</b> · {t.asset.location}</div>
-                  <div className="tk-chips">
-                    <Priority p={t.priority} /><Impact i={t.impact} /><TicketStatus s={t.status} />
-                    {t.escalated_at && t.status !== 'closed' && <span className="badge b-purple">ESCALATED</span>}
-                    <span className="card-sub">{t.category} · reported via {t.source} · <span className="mono">{t.id}</span> · {dateTimeIST(t.opened_at)}</span>
-                  </div>
+                  <div className="tk-issue">{shortName(t.asset.name)}</div>
+                  <div className="tk-asset">{shortTask(t.title)}</div>
                 </div>
-                <div className="tk-facts">
-                  <div><span>Assigned to</span>{t.sla.assignee ? <b>{t.sla.assignee.type === 'vendor' ? String(t.sla.assignee.name).split(' ').slice(0, 2).join(' ') : t.sla.assignee.name}</b>
-                    : <b className="tone-bad">Unassigned</b>}</div>
-                  <div><span>Response</span><b><SlaText c={t.sla.response} /></b></div>
-                  <div><span>Fix</span><b><SlaText c={t.sla.resolution} /></b></div>
-                  <div><span>{t.status === 'closed' ? 'Took' : 'Open for'}</span><b>{t.age_s ? duration(t.age_s) : '—'}</b></div>
-                  <div><span>Downtime</span><b>{t.downtime_h ? `${num(t.downtime_h, 1)} h` : '—'}</b>{t.downtime_cost ? <em>{inr(t.downtime_cost)}</em> : null}</div>
+                <div className="ticket-summary">
+                  <div><small>Assigned to</small>{t.sla.assignee?.name || 'Unassigned'}</div>
+                  <div><small>Resolution</small><SlaText c={t.sla.resolution} /></div>
+                  <div className="ticket-flags">
+                    {['down','limited'].includes(t.impact) && t.status !== 'closed' && t.status !== 'waiting_approval' && <Impact i={t.impact} />}
+                    <TicketStatus s={t.status} />
+                  </div>
+                  <strong>View ticket →</strong>
                 </div>
               </a>))}
             {list.data && !list.data.length && <div className="empty">No tickets</div>}

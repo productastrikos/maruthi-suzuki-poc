@@ -1,5 +1,6 @@
 // Alerts & reminders for the outlet's own users (never RO / HO): every alert shows its owner, its state
 // (Sent -> Seen "OK, I will do it" -> Done) and who it goes to next if it is ignored. In-app only; email / WhatsApp proposed.
+import { shortName, shortTask } from '../workshopText'
 import { useState } from 'react'
 import { getJSON, postJSON, usePoll, type Any } from '../api'
 import { can, useSession } from '../auth'
@@ -11,11 +12,11 @@ import { IAlert, IBell, ICalendar, ICheckCircle, IShield, ITicket, IWrench } fro
 import { CompleteServiceModal, RepairDoneModal } from '../serviceUi'
 import { PlanTaskModal } from './Planning'
 
-const TABS: [string, string][] = [['all', 'All'], ['due', 'Due'], ['late', 'Late'], ['breakdown', 'Not working'], ['approval', 'Waiting for approval'],
+const TABS: [string, string][] = [['all', 'All'], ['due', 'Due'], ['late', 'Overdue'], ['breakdown', 'Breakdowns'], ['approval', 'Pending approval'],
   ['renewal', 'AMC / calibration'], ['warranty', 'Warranty']]
 const KIND_TAG: Record<string, [string, string]> = {
-  due: ['MAINTENANCE DUE', 'b-blue'], late: ['LATE', 'b-red'], breakdown: ['NOT WORKING', 'b-red'], approval: ['WAITING FOR APPROVAL', 'b-blue'],
-  renewal: ['RENEWAL', 'b-purple'], calibration_expired: ['CALIBRATION EXPIRED', 'b-red'], warranty: ['WARRANTY', 'b-slate'],
+  due: ['Maintenance due', 'b-blue'], late: ['Overdue', 'b-red'], breakdown: ['Out of service', 'b-red'], approval: ['In review', 'b-blue'],
+  renewal: ['Renewal', 'b-purple'], calibration_expired: ['Calibration expired', 'b-red'], warranty: ['Warranty', 'b-slate'],
 }
 const SEV_BG: Record<string, string> = { critical: 'var(--red-soft)', warning: 'var(--amber-soft)', info: 'var(--blue-soft)' }
 const SEV_COLOR: Record<string, string> = { critical: 'var(--red)', warning: 'var(--amber)', info: 'var(--blue)' }
@@ -31,8 +32,8 @@ function ReminderIcon({ r }: { r: Any }) {
 const SEV_WORD: Record<string, string> = { critical: 'Critical', warning: 'Warning', info: 'Information' }
 // triage groups, most urgent first (the usual alert-console order: act now, coming up, for information)
 const GROUPS: [string, string, string][] = [
-  ['now', 'Act now', 'Critical or escalated: machine down, late or lapsed'],
-  ['soon', 'Coming up', 'Due soon or waiting for someone'],
+  ['now', 'Needs attention', 'Critical or escalated: equipment down, late or lapsed'],
+  ['soon', 'Upcoming', 'Due soon or waiting for someone'],
   ['info', 'For information', 'No action needed yet'],
 ]
 const groupOf = (r: Any) => (r.severity === 'critical' || r.escalated ? 'now' : r.severity === 'warning' ? 'soon' : 'info')
@@ -42,8 +43,8 @@ const initials = (n?: string) => (n || '?').split(/\s+/).map((w) => w[0]).join('
 function Lifecycle({ s }: { s: string }) {
   const at = s === 'Waiting for approval' ? 2 : s === 'Seen' ? 1 : 0
   return (
-    <span className="al-life" title={s === 'Seen' ? 'The owner said: OK, I will do it' : s}>
-      {['Sent', 'Acknowledged', 'Work done', 'Closed'].map((l, i) => <span key={l} className={i < at ? 'done' : i === at ? 'now' : ''}>{l}</span>)}
+    <span className="al-life" title={s === 'Seen' ? 'Acknowledged' : s}>
+      {['Sent', 'Acknowledged', 'Log service', 'Closed'].map((l, i) => <span key={l} className={i < at ? 'done' : i === at ? 'now' : ''}>{l}</span>)}
     </span>
   )
 }
@@ -78,52 +79,44 @@ export default function Alerts() {
     <>
       <div className="page-head">
         <div>
-          <h2>Alerts &amp; Reminders</h2>
-          <div className="sub">What needs doing at this outlet, most urgent first, with who owns each alert and where it goes if nobody acts.</div>
+          <h2>Alerts &amp; reminders</h2>
         </div>
-        {can(me, 'settings.write') && <a className="btn" href="#/settings">Trigger times</a>}
+        {can(me, 'settings.write') && <a className="btn" href="#/settings">Alert settings</a>}
       </div>
       {k && (
+        <details className="alert-summary"><summary>Alert summary · {k.total} total</summary>
         <div className="grid kpis" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-          <KpiCard icon={<IWrench />} title="Late maintenance" value={k.late} subs={[{ lbl: 'Due', val: k.due }, { lbl: 'To manager after', val: `${rem.data.settings.late_escalate_days} days late` }]}
+          <KpiCard icon={<IWrench />} title="Overdue maintenance" value={k.late} subs={[{ lbl: 'Due', val: k.due }, { lbl: 'To manager after', val: `${rem.data.settings.late_escalate_days} days late` }]}
             status={k.late ? { text: 'FOLLOW UP', tone: 'bad' } : { text: 'ON TIME', tone: 'good' }} link="#/planning" />
-          <KpiCard icon={<ITicket />} title="Machines not working" value={k.breakdowns} subs={[{ lbl: 'Owner', val: 'Supervisor' }, { lbl: 'Then', val: 'Workshop manager' }]}
+          <KpiCard icon={<ITicket />} title="Breakdowns" value={k.breakdowns} subs={[{ lbl: 'Owner', val: 'Supervisor' }, { lbl: 'Then', val: 'Workshop manager' }]}
             status={k.breakdowns ? { text: 'UNDER REPAIR', tone: 'warn' } : { text: 'NONE', tone: 'good' }} link="#/tickets" />
           <KpiCard icon={<ICheckCircle />} title="Waiting for approval" value={k.approvals} subs={[{ lbl: 'To Dealer Admin after', val: `${rem.data.settings.approval_wait_h} h` }]}
             status={k.approvals ? { text: 'TO APPROVE', tone: 'warn' } : { text: 'NONE', tone: 'good' }} link="#/approvals" />
-          <KpiCard icon={<IBell />} title="Seen by the owner" value={`${k.seen}/${k.total}`} subs={[{ lbl: 'Escalated', val: k.escalated }]}
-            status={{ text: 'OK, I WILL DO IT', tone: 'muted' }} />
-        </div>
+          <KpiCard icon={<IBell />} title="Acknowledged" value={`${k.seen}/${k.total}`} subs={[{ lbl: 'Escalated', val: k.escalated }]}
+            status={{ text: 'ACKNOWLEDGED', tone: 'muted' }} />
+        </div></details>
       )}
       {err && <div className="tone-bad" style={{ margin: '0 0 10px', fontWeight: 600 }}>{err}</div>}
-      <div className="card al-console" style={{ marginBottom: 14 }}>
-        <div className="al-bar">
-          <div className="al-sev">
-            {(['critical', 'warning', 'info'] as const).map((sv) => {
-              const n = items.filter((r) => r.severity === sv).length
-              return <button key={sv} className={`al-sev-btn ${sv} ${sev === sv ? 'on' : ''}`} onClick={() => setSev(sev === sv ? '' : sv)} aria-pressed={sev === sv}>
-                <b>{n}</b><span>{SEV_WORD[sv]}</span></button>
-            })}
-            <button className={`al-sev-btn esc ${sev === 'escalated' ? 'on' : ''}`} onClick={() => setSev(sev === 'escalated' ? '' : 'escalated')} aria-pressed={sev === 'escalated'}>
-              <b>{items.filter((r) => r.escalated).length}</b><span>Escalated</span></button>
-            <button className={`al-sev-btn unack ${sev === 'unseen' ? 'on' : ''}`} onClick={() => setSev(sev === 'unseen' ? '' : 'unseen')} aria-pressed={sev === 'unseen'}>
-              <b>{items.filter((r) => r.state === 'Sent').length}</b><span>Not acknowledged</span></button>
-          </div>
-          <div className="tabs" role="tablist">
-            {TABS.map(([v, l]) => (
-              <button key={v} role="tab" aria-selected={tab === v} className={`tab ${tab === v ? 'active' : ''}`} onClick={() => setTab(v)}>
-                {l}{v !== 'all' ? ` (${items.filter((r) => r.kind === v || (v === 'renewal' && r.kind === 'calibration_expired')).length})` : ''}</button>))}
-          </div>
-        </div>
+      <div className="focus-filters">
+        <select aria-label="Alert type" value={tab} onChange={e => setTab(e.target.value)}>
+          {TABS.map(([v, l]) => <option value={v} key={v}>{v === 'all' ? 'All alert types' : l}</option>)}
+        </select>
+        <select aria-label="Severity or status" value={sev} onChange={e => setSev(e.target.value)}>
+          <option value="">All statuses</option>
+          {Object.entries(SEV_WORD).map(([v,l]) => <option key={v} value={v}>{l} ({items.filter(r => r.severity === v).length})</option>)}
+          <option value="escalated">Escalated ({items.filter(r => r.escalated).length})</option>
+          <option value="unseen">Unacknowledged ({items.filter(r => r.state === 'Sent').length})</option>
+        </select>
+        {(tab !== 'all' || sev) && <button className="btn btn-sm" onClick={() => { setTab('all'); setSev('') }}>Clear filters</button>}
       </div>
-      {!rem.data ? <div className="card"><div className="loading">Loading…</div></div> : !shown.length ? <div className="card"><div className="empty">No alerts here: everything is on time.</div></div> : (
+      {!rem.data ? <div className="card"><div className="loading">Loading…</div></div> : !shown.length ? <div className="card"><div className="empty">No matching alerts.</div></div> : (
         <div className="al-sections">{
           GROUPS.map(([gk, gl, gs]) => {
             const list = shown.filter((r) => groupOf(r) === gk)
             if (!list.length) return null
             return (
               <section key={gk} className={`card al-group al-g-${gk}`}>
-                <div className={`al-group-head ${gk}`}><div><h3>{gl}</h3><span>{gs}</span></div><em>{list.length}</em></div>
+                <div className={`al-group-head ${gk}`}><h3 title={gs}>{gl}</h3><em>{list.length}</em></div>
                 {list.map((r) => {
                   const [tagTxt, tagCls] = KIND_TAG[r.kind] ?? [String(r.kind).toUpperCase(), 'b-slate']
                   const last = (r.sent ?? [])[(r.sent ?? []).length - 1]
@@ -133,23 +126,20 @@ export default function Alerts() {
                       <div className="al-main" onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) toggleRow(r.id) }}>
                         <div className="al-ico" style={{ background: SEV_BG[r.severity] }}><ReminderIcon r={r} /></div>
                         <div className="al-text">
-                          <div className="al-title">{r.title}</div>
-                          <div className="al-asset"><a href={`#/machine/${r.asset_id}`}>{r.asset_name}</a>{r.location ? ` · ${r.location}` : ''}</div>
-                          <div className="al-meta">
-                            <span className={`badge ${tagCls}`}>{tagTxt}</span>
-                            {r.escalated && <span className="badge b-red">ESCALATED</span>}
-                            <span className="al-owner"><i>{initials(r.owner?.name)}</i>{r.owner?.role_label} · {r.owner?.name}</span>
-                            <Lifecycle s={r.state} />
-                          </div>
+                          <a className="al-title" href={`#/machine/${r.asset_id}`}>{shortName(r.asset_name)}</a>
+                          <div className="al-asset">{shortTask(r.title)}</div>
+                        </div>
+                        <div className="alert-state">
+                          <span className={`badge ${tagCls}`}>{tagTxt}</span>
+                          <span>{dateYIST(r.due)}</span>
                         </div>
                         <div className="al-side">
-                          <div className="al-when">{['due', 'late', 'renewal', 'warranty', 'calibration_expired'].includes(r.kind) ? <><span>Due</span><b>{dateYIST(r.due)}</b></> : <><span>Since</span><b>{dateYIST(r.due)}</b></>}</div>
                           <div className="al-actions">
                             {r.action?.type === 'complete' && r.state !== 'Waiting for approval' &&
-                              <button className="btn btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Work done</button>}
+                              <button className="btn btn-primary" onClick={() => withPlan(r, (p) => setCompleting(p))}>Log service</button>}
                             {r.action?.type === 'renew' && can(me, 'vendors.write') && <button className="btn btn-primary" onClick={() => setRenew(r.action.contract)}>Renew contract</button>}
                             {r.action?.type === 'ticket' && r.state !== 'Waiting for approval' &&
-                              <button className="btn btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Repair done</button>}
+                              <button className="btn btn-primary" onClick={() => setResolving({ id: r.action.ticket_id, title: r.title })}>Log repair</button>}
                             {(r.action?.type === 'approve' || r.state === 'Waiting for approval') && can(me, 'work.approve') && <a className="btn btn-primary" href="#/approvals">Open approvals</a>}
                             {r.state === 'Sent' && (mine(r) || can(me, 'work.approve')) && r.kind !== 'approval' &&
                               <button className="btn" onClick={() => seen(r)}>Acknowledge</button>}
@@ -159,6 +149,14 @@ export default function Alerts() {
                       </div>
                       {open && (
                         <div className="al-more">
+                          <b>{r.title}</b>
+                          <div className="al-meta">
+                            {r.location} · {SEV_WORD[r.severity]}
+                            {r.escalated && <span className="badge b-red">Escalated</span>}
+                            <span className="al-owner" title={r.owner?.role_label}><i>{initials(r.owner?.name)}</i>{r.owner?.name}</span>
+                            {r.state === 'Seen' && <span className="badge b-blue">Acknowledged</span>}
+                          </div>
+                          <Lifecycle s={r.state} />
                           {r.detail && <div className="al-detail">{r.detail}</div>}
                           <div className="al-path"><span className="al-path-l">Escalation path</span>
                             {[r.escalated_from, r.owner, r.escalated ? null : r.escalates_to].filter(Boolean).map((x: Any, i: number, arr: Any[]) => (
@@ -171,7 +169,7 @@ export default function Alerts() {
                             {r.action?.type === 'complete' && r.state !== 'Waiting for approval' && can(me, 'plan.change') &&
                               <button className="btn btn-sm" onClick={() => withPlan(r, (p) => setRescheduling(p))}>Change date</button>}
                             {r.action?.type === 'ticket' && <a className="btn btn-sm" href={`#/ticket/${r.action.ticket_id}`}>Open ticket</a>}
-                            <a className="btn btn-sm" href={`#/machine/${r.asset_id}`}>Open machine</a>
+                            <a className="btn btn-sm" href={`#/machine/${r.asset_id}`}>Open equipment</a>
                           </div>
                         </div>)}
                     </div>)

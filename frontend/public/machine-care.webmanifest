@@ -1,6 +1,6 @@
 {
-  "name": "Machine Care",
-  "short_name": "Machine Care",
+  "name": "Intelligent Equipment Monitoring System",
+  "short_name": "IEMS",
   "description": "Workshop machines, maintenance and repairs on the shop floor (Astrikos IEMS)",
   "id": "/app/",
   "start_url": "/app/#/home",
